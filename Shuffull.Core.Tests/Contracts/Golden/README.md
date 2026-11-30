@@ -15,12 +15,22 @@ request bodies, when the API stops binding them.
 | `users-me` | `GET /api/v1/users/me` | app |
 | `users-authenticate` | `POST /api/v1/users/authenticate`, `POST /api/v1/users` and `POST /api/v1/users/me/password` | app |
 | `songs-keep` | `POST /api/v1/songs/keep` | app |
+| `songs-sizes` | `GET /api/v1/songs/sizes` | app (ShuffullApp#226) |
 | `listens` | `POST /api/v1/listens` | app (ShuffullApp#57) |
 | `devices-checkin` | `PUT /api/v1/devices/{deviceId}` | app (ShuffullApp#58) |
 | `playback-session` | `PUT /api/v1/playback/sessions/{deviceId}`, and `POST .../takeover`, `.../command` and `.../command/{commandId}/ack` | app (ShuffullApp#194) |
 | `playback-sessions` | `GET /api/v1/playback/sessions` | app (ShuffullApp#194) |
 | `listens-stats` | `GET /api/v1/listens/stats` | app (ShuffullApp#115) |
 | `recap` | `GET /api/v1/recap/{year}` | app (ShuffullApp#116) |
+| `genre-jams` | `GET /api/v1/genre-jams` | app (ShuffullApp#214) |
+| `genre-jams-save` | `PUT /api/v1/genre-jams/{id}` | app (ShuffullApp#214) |
+| `song-duplicate-reports` | `POST /api/v1/song-duplicate-reports` | app (ShuffullApp#219) |
+| `song-duplicate-reports-mine` | `GET /api/v1/song-duplicate-reports/mine` | app (ShuffullApp#219) |
+| `song-duplicate-reports-withdraw` | `DELETE /api/v1/song-duplicate-reports/{id}` | app (ShuffullApp#219) |
+| `song-duplicate-reports-queue` | `GET /api/v1/song-duplicate-reports/queue` (curator) | app (ShuffullApp#221) |
+| `song-duplicate-reports-resolve` | `POST /api/v1/song-duplicate-reports/resolve` (curator) | app (ShuffullApp#221) |
+| `songs-merge` | `POST /api/v1/songs/merge` (curator) | app (ShuffullApp#221) |
+| `song-merges` | `GET /api/v1/song-merges` | app (ShuffullApp#220) |
 | `songs-retag` | `POST /api/v1/songs/retag` | app |
 | `songs-retag-stale` | `POST /api/v1/songs/retag-stale` | app |
 | `tags` | `GET /api/v1/tags` | app |
@@ -60,9 +70,13 @@ request bodies, when the API stops binding them.
 | `playback-session-request` | `PUT /api/v1/playback/sessions/{deviceId}` (request body) | app sends (ShuffullApp#194) |
 | `playback-takeover-request` | `POST /api/v1/playback/sessions/{deviceId}/takeover` (request body) | app sends (ShuffullApp#194) |
 | `playback-command-request` | `POST /api/v1/playback/sessions/{deviceId}/command` (request body) | app sends (ShuffullApp#194) |
+| `genre-jams-save-request` | `PUT /api/v1/genre-jams/{id}` (request body) | app sends (ShuffullApp#214) |
+| `song-duplicate-reports-request` | `POST /api/v1/song-duplicate-reports` (request body) | app sends (ShuffullApp#219) |
+| `song-duplicate-reports-resolve-request` | `POST /api/v1/song-duplicate-reports/resolve` (request body) | app sends (ShuffullApp#221) |
+| `songs-merge-request` | `POST /api/v1/songs/merge` (request body) | app sends (ShuffullApp#221) |
 
 Only the endpoints in the table are pinned. Calls that send no body are not: playlist create, add song, remove song and
-delete, and `songs/retag-stale`, which carry only route and query values (shuffull-workspace#92).
+delete, Genre Jam delete, and `songs/retag-stale`, which carry only route and query values (shuffull-workspace#92).
 
 Copies live in the consumers, and their tests parse them:
 

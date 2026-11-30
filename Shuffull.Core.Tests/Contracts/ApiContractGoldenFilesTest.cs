@@ -6,14 +6,18 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Nut.Results;
 using Shuffull.Api.Commands.Devices.CheckInDevice;
+using Shuffull.Api.Commands.GenreJams.SaveGenreJam;
 using Shuffull.Api.Commands.Listens.RecordListens;
 using Shuffull.Api.Commands.Playback.SendPlaybackCommand;
 using Shuffull.Api.Commands.Playback.TakeOverPlaybackSession;
 using Shuffull.Api.Commands.Playback.UpdatePlaybackSession;
 using Shuffull.Api.Commands.Replacements.FlagSongReplacement;
+using Shuffull.Api.Commands.SongDuplicateReports.ReportSongDuplicates;
+using Shuffull.Api.Commands.SongDuplicateReports.ResolveSongDuplicateReports;
 using Shuffull.Api.Commands.SongRequests;
 using Shuffull.Api.Commands.Songs.HoldTagSongs;
 using Shuffull.Api.Commands.Songs.KeepSongs;
+using Shuffull.Api.Commands.Songs.MergeSongs;
 using Shuffull.Api.Commands.Songs.RetagSongs;
 using Shuffull.Api.Commands.Songs.UpdateSong;
 using Shuffull.Api.Commands.Songs.UpdateSongLyrics;
@@ -24,6 +28,8 @@ using Shuffull.Api.Controllers;
 using Shuffull.Api.Extensions;
 using Shuffull.Api.Services.SourceSearch;
 using Shuffull.Core.Features.Capabilities.GetCapabilities;
+using Shuffull.Core.Features.GenreJams.GetGenreJams;
+using Shuffull.Core.Features.GenreJams.SaveGenreJam;
 using Shuffull.Core.Features.Listens.GetListenStats;
 using Shuffull.Core.Features.Listens.GetRecap;
 using Shuffull.Core.Features.Listens.RecordListens;
@@ -31,12 +37,20 @@ using Shuffull.Core.Features.Playback.GetPlaybackSessions;
 using Shuffull.Core.Features.Playlists.CreatePlaylist;
 using Shuffull.Core.Features.Playlists.GetPlaylists;
 using Shuffull.Core.Features.Playlists.GetUserPlaylists;
+using Shuffull.Core.Features.SongDuplicateReports.GetMySongDuplicateReports;
+using Shuffull.Core.Features.SongDuplicateReports.GetSongDuplicateQueue;
+using Shuffull.Core.Features.SongDuplicateReports.ReportSongDuplicates;
+using Shuffull.Core.Features.SongDuplicateReports.ResolveSongDuplicateReports;
+using Shuffull.Core.Features.SongDuplicateReports.WithdrawSongDuplicateReport;
+using Shuffull.Core.Features.SongMerges.GetSongMerges;
 using Shuffull.Core.Features.Songs.GetDeletedSongs;
 using Shuffull.Core.Features.Songs.GetLibrarySongs;
 using Shuffull.Core.Features.Songs.GetPendingTagSongs;
 using Shuffull.Core.Features.Songs.GetSongList;
 using Shuffull.Core.Features.Songs.GetSongsChanged;
+using Shuffull.Core.Features.Songs.GetSongSizes;
 using Shuffull.Core.Features.Songs.KeepSongs;
+using Shuffull.Core.Features.Songs.MergeSongs;
 using Shuffull.Core.Features.Songs.RetagSongs;
 using Shuffull.Core.Features.Songs.RetagStaleSongs;
 using Shuffull.Core.Features.Songs.UpdateSong;
@@ -149,6 +163,29 @@ public class ApiContractGoldenFilesTest
 
     private static readonly UserDto Curator = new("user-1", "listener", V1, IsCurator: true);
 
+    /// <summary>A pending report that names both copies and leaves the choice to the curator, so it hides the song
+    /// reported from.</summary>
+    private static readonly SongDuplicateReportDto DuplicateReport = new(
+        ReportId: "report-1", ReporterUserId: "user-1", SongId: "song-full", OtherSongId: "song-sparse", Kind: "duplicate",
+        PreferredSongId: null, HiddenSongId: "song-full", Status: "pending", Note: "Same upload twice", CreatedAt: V1,
+        ResolvedAt: null, ResolvedByUserId: null, Version: V1);
+
+    /// <summary>"Different version, hide this one", withdrawn by the reporter.</summary>
+    private static readonly SongDuplicateReportDto WithdrawnVersionReport = new(
+        ReportId: "report-2", ReporterUserId: "user-1", SongId: "song-sparse", OtherSongId: null, Kind: "differentVersion",
+        PreferredSongId: null, HiddenSongId: "song-sparse", Status: "withdrawn", Note: null, CreatedAt: V1,
+        ResolvedAt: V2, ResolvedByUserId: "user-1", Version: V2);
+
+    private static readonly GenreJamDto GenreJam = new(
+        "jam-loud",
+        "Loud",
+        new GenreJamFilters(ArtistIds: ["a1b2c3d4e5f6g"], PlaylistIds: ["playlist-full"], GenreIds: ["tag-rock", "tag-metal"],
+            TimePeriodIds: ["tag-1980s"], LanguageIds: ["tag-english"], MoodIds: ["tag-energetic"], ThemeIds: ["tag-rebellion"]),
+        new GenreJamFilters(ArtistIds: [], PlaylistIds: [], GenreIds: ["tag-ballad"], TimePeriodIds: [], LanguageIds: [], MoodIds: ["tag-calm"], ThemeIds: []),
+        HeavinessMin: 6,
+        HeavinessMax: 10,
+        Version: V1);
+
     /// <summary>File name (without .json) → the value the endpoint returns (or, for a request, accepts).</summary>
     private static readonly Dictionary<string, object> Cases = new()
     {
@@ -205,6 +242,13 @@ public class ApiContractGoldenFilesTest
             new SongKeepResult("song-full", KeepOutcomes.Kept),
             new SongKeepResult("song-sparse", KeepOutcomes.Failed, "Song is not in your library."),
         ]),
+        // GET /api/v1/songs/sizes. The app's auto-download settings show each rule's size from this (ShuffullApp#226). A song
+        // whose audio file is missing is left out; one with no album art has artBytes 0.
+        ["songs-sizes"] = new List<SongSize>
+        {
+            new("song-full", 3_570_000, 41_000),
+            new("song-sparse", 2_000_000, 0),
+        },
         // POST /api/v1/songs/keep — a REQUEST body: the audition songs the user kept.
         ["songs-keep-request"] = new KeepSongsRequest(["song-full", "song-sparse"]),
         // POST /api/v1/listens — a REQUEST body: the listen log the app's outbox sends (ShuffullApp#57).
@@ -492,6 +536,58 @@ public class ApiContractGoldenFilesTest
         },
         // GET /api/source-search on the funnel's web-api — the request the API SENDS it, captured from the real client.
         ["source-search-request"] = CaptureSourceSearchRequest(),
+        // GET /api/v1/genre-jams — the app replaces its saved jams with this on each sync (ShuffullApp#214).
+        ["genre-jams"] = new GetGenreJamsResponse([GenreJam, GenreJam with { GenreJamId = "jam-any", Name = "Anything", Whitelists = GenreJamFilters.Empty, Blacklists = GenreJamFilters.Empty, HeavinessMin = null, HeavinessMax = null, Version = V2 }]),
+        // PUT /api/v1/genre-jams/{id}
+        ["genre-jams-save"] = new SaveGenreJamResponse(GenreJam),
+        // PUT /api/v1/genre-jams/{id} — a REQUEST body: the whole jam, from the app's outbox.
+        ["genre-jams-save-request"] = new SaveGenreJamRequest(
+            "Loud", GenreJam.Whitelists, GenreJam.Blacklists, HeavinessMin: 6, HeavinessMax: 10),
+        // POST /api/v1/song-duplicate-reports — one outcome per item (ShuffullApp#219). "updated" carries the earlier
+        // report on that pair; the id the app sent stays an alias of it, so a withdraw by either id works.
+        ["song-duplicate-reports"] = new ReportSongDuplicatesResponse(
+        [
+            new SongDuplicateReportResult("report-1", SongDuplicateReportOutcomes.Recorded, Report: DuplicateReport),
+            new SongDuplicateReportResult("report-3", SongDuplicateReportOutcomes.Updated, Report: DuplicateReport with { PreferredSongId = "song-sparse" }),
+            new SongDuplicateReportResult("report-4", SongDuplicateReportOutcomes.Rejected, "Song 'song-x' is not in your library."),
+        ]),
+        // POST /api/v1/song-duplicate-reports — a REQUEST body, from the app's outbox.
+        ["song-duplicate-reports-request"] = new ReportSongDuplicatesRequest(
+        [
+            new SongDuplicateReportItem("report-1", "song-full", "song-sparse", "duplicate", null, "Same upload twice"),
+            new SongDuplicateReportItem("report-2", "song-sparse", null, "differentVersion", null, null),
+        ]),
+        // GET /api/v1/song-duplicate-reports/mine — the caller's reports, every status, paged on (version, reportId).
+        ["song-duplicate-reports-mine"] = new GetMySongDuplicateReportsResponse([DuplicateReport, WithdrawnVersionReport], EndOfList: true),
+        // DELETE /api/v1/song-duplicate-reports/{id}
+        ["song-duplicate-reports-withdraw"] = new WithdrawSongDuplicateReportResponse(
+            DuplicateReport with { Status = "withdrawn", ResolvedAt = V2, ResolvedByUserId = "user-1", Version = V2 }),
+        // GET /api/v1/song-duplicate-reports/queue — curator only (ShuffullApp#221).
+        ["song-duplicate-reports-queue"] = new GetSongDuplicateQueueResponse(
+        [
+            new SongDuplicateQueuePair(
+                new SongDuplicateQueueSong("song-full", "Everybody Wants You", ["Billy Squier"], 283.5, "dQw4w9WgXcQ", 3),
+                new SongDuplicateQueueSong("song-sparse", "Untitled", [], null, null, 0),
+                FileHashMatch: false,
+                ReportCount: 1,
+                [new SongDuplicateQueueReport("report-1", "user-1", "duplicate", null, "Same upload twice", V1)]),
+        ], Remaining: 0),
+        // POST /api/v1/song-duplicate-reports/resolve — curator only (ShuffullApp#221).
+        ["song-duplicate-reports-resolve"] = new ResolveSongDuplicateReportsResponse(
+            [DuplicateReport with { Status = "keptBoth", ResolvedAt = V2, ResolvedByUserId = "curator-1", Version = V2 }]),
+        // POST /api/v1/song-duplicate-reports/resolve — a REQUEST body.
+        ["song-duplicate-reports-resolve-request"] = new ResolveSongDuplicateReportsRequest("song-full", "song-sparse", "keptBoth"),
+        // POST /api/v1/songs/merge — curator only (Shuffull#142, ShuffullApp#221). The loser is gone; reports on the pair
+        // close as merged. alreadyMerged is true for a resend of a merge that already happened.
+        ["songs-merge"] = new MergeSongsResponse(
+            new SongMergeDto("song-sparse", "song-full", V2, V2),
+            [DuplicateReport with { Status = "merged", ResolvedAt = V2, ResolvedByUserId = "curator-1", Version = V2 }],
+            AlreadyMerged: false),
+        // POST /api/v1/songs/merge — a REQUEST body.
+        ["songs-merge-request"] = new MergeSongsRequest("song-full", "song-sparse"),
+        // GET /api/v1/song-merges?afterDate=&afterId= — every merge, paged on (version, loserSongId). Devices swap the
+        // loser's id for the survivor's (ShuffullApp#220).
+        ["song-merges"] = new GetSongMergesResponse([new SongMergeDto("song-sparse", "song-full", V2, V2)], EndOfList: true),
     };
 
     /// <summary>
@@ -545,6 +641,8 @@ public class ApiContractGoldenFilesTest
         "playlists-list-request", "user-songs-create", "user-songs-last-played", "user-songs-like", "songs-update",
         "songs-keep-request", "songs-retag-request", "replacements-request", "song-requests-create-request",
         "devices-checkin-request", "playback-session-request", "playback-takeover-request", "playback-command-request",
+        "genre-jams-save-request", "song-duplicate-reports-request", "song-duplicate-reports-resolve-request",
+        "songs-merge-request",
     ];
 
     /// <summary>

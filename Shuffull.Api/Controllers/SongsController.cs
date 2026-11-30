@@ -2,6 +2,7 @@ using MediatR;
 using Microsoft.AspNetCore.Mvc;
 using Shuffull.Api.Commands.Songs.HoldTagSongs;
 using Shuffull.Api.Commands.Songs.KeepSongs;
+using Shuffull.Api.Commands.Songs.MergeSongs;
 using Shuffull.Api.Commands.Songs.RetagSongs;
 using Shuffull.Api.Commands.Songs.UpdateSong;
 using Shuffull.Api.Extensions;
@@ -9,7 +10,9 @@ using Shuffull.Core.Features.Songs.GetSong;
 using Shuffull.Core.Features.Songs.GetSongList;
 using Shuffull.Core.Features.Songs.GetSongPage;
 using Shuffull.Core.Features.Songs.GetSongsChanged;
+using Shuffull.Core.Features.Songs.GetSongSizes;
 using Shuffull.Core.Features.Songs.KeepSongs;
+using Shuffull.Core.Features.Songs.MergeSongs;
 using Shuffull.Core.Features.Songs.RetagSongs;
 using Shuffull.Core.Features.Songs.ApplySongTags;
 using Shuffull.Core.Features.Songs.GetPendingTagSongs;
@@ -70,6 +73,19 @@ public class SongsController : ControllerBase
         [FromQuery] int limit, CancellationToken cancellationToken)
         => this.ToActionResult(await _mediator.Send(new GetDeletedSongsQuery(user.UserId, before, limit), cancellationToken));
 
+    /// <summary>
+    /// Any signed-in user: the download size of every song in their library (their user songs), as
+    /// <c>[{ songId, audioBytes, artBytes }]</c>, for the app's auto-download settings (Shuffull#150). Read from the
+    /// files on each call. A song whose audio file is missing is left out; one without album art has
+    /// <c>artBytes</c> 0. Sizes are deliberately not part of <see cref="GetSongsChanged"/>.
+    /// </summary>
+    [HttpGet("sizes")]
+    [Authorize]
+    public async Task<IActionResult> GetSongSizes([FromCurrentUser] User user, CancellationToken cancellationToken)
+    {
+        return this.ToActionResult(await _mediator.Send(new GetSongSizesQuery(user.UserId), cancellationToken));
+    }
+
     [HttpGet("{songId}")]
     [Authorize]
     public async Task<IActionResult> GetSong(string songId, CancellationToken cancellationToken)
@@ -104,6 +120,20 @@ public class SongsController : ControllerBase
         CancellationToken cancellationToken)
     {
         return this.ToActionResult(await _mediator.Send(new KeepSongsCommand(user.UserId, request.SongIds ?? []), cancellationToken));
+    }
+
+    /// <summary>
+    /// Curator-only: merge two copies of one song (Shuffull#142). Everything users decided about the loser (likes,
+    /// Keeps, playlists, listens, library) moves to the survivor in one transaction, the loser is deleted, and the
+    /// merge appears on <c>GET /api/v1/song-merges</c>. Resending a merge that already happened succeeds with
+    /// <c>alreadyMerged</c> set.
+    /// </summary>
+    [HttpPost("merge")]
+    [Authorize]
+    public async Task<IActionResult> MergeSongs([FromCurrentUser] User user, [FromBody] MergeSongsRequest request, CancellationToken cancellationToken)
+    {
+        var command = new MergeSongsCommand(user.UserId, request.SurvivorSongId, request.LoserSongId);
+        return this.ToActionResult(await _mediator.Send(command, cancellationToken));
     }
 
     /// <summary>

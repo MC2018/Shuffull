@@ -66,6 +66,37 @@ public class GetDeletedSongsHandlerTest : IDisposable
     }
 
     [Fact]
+    public async Task Handle_MergeTombstone_IsNotListed()
+    {
+        // A merge's loser leaves a tombstone under the curator's id, but the song lives on as the survivor.
+        await SeedAsync("purged", "curator", Earlier);
+        _database.Context.SongTombstones.Add(new SongTombstone
+        {
+            SongId = "loser",
+            Name = "Name loser",
+            FileHash = "hash-loser",
+            FileExtension = ".mp3",
+            DeletedByUserId = "curator",
+            PlaylistId = null,
+            DeletedAt = Later,
+        });
+        _database.Context.SongMerges.Add(new SongMerge
+        {
+            LoserSongId = "loser",
+            SurvivorSongId = "survivor",
+            LoserFileHash = "hash-loser",
+            MergedByUserId = "curator",
+            MergedAt = Later,
+            Version = Later,
+        });
+        await _database.Context.SaveChangesAsync();
+
+        var song = Assert.Single((await RunAsync("curator")).Get().Songs);
+
+        Assert.Equal("purged", song.SongId);
+    }
+
+    [Fact]
     public async Task Handle_OldTombstoneWithoutNames_ReturnsNulls()
     {
         await SeedAsync("old", "user-a", Earlier);

@@ -148,6 +148,26 @@ public class SongRequestsControllerTest : IDisposable
     }
 
     [Fact]
+    public async Task Create_ForAVideoMergedIntoAnotherCopy_CompletesAtOnce_OnTheSurvivor()
+    {
+        // A curator merged the yt-old upload into song-yt-1 (Shuffull#142); the library has the song under that id.
+        var user = await SeedUserAsync("a");
+        var survivor = await SeedSongAsync("yt-1");
+        _database.Context.SongMerges.Add(new SongMerge
+        {
+            LoserSongId = "song-old", SurvivorSongId = survivor.SongId, LoserExternalSongId = "yt-old", LoserFileHash = "old-hash",
+            MergedByUserId = "curator", MergedAt = Now, Version = Now,
+        });
+        await _database.Context.SaveChangesAsync();
+
+        var dto = await CreateOkAsync(user, "yt-old");
+
+        Assert.Equal(SongRequestStatus.Completed, dto.Status);
+        Assert.Equal(survivor.SongId, dto.SongId);
+        Assert.True(await _database.CreateContext().UserSongs.AnyAsync(us => us.UserId == user.UserId && us.SongId == survivor.SongId));
+    }
+
+    [Fact]
     public async Task Create_ForANewSong_IsPending_ThenTheAckMovesIt_AndItsImportCompletesIt()
     {
         var user = await SeedUserAsync("a");

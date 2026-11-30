@@ -19,7 +19,10 @@ public class GetDeletedSongsHandler(ShuffullContext context)
 
         var query = context.SongTombstones
             .AsNoTracking()
-            .Where(t => t.DeletedByUserId == request.UserId);
+            .Where(t => t.DeletedByUserId == request.UserId)
+            // A curator's merge also leaves a tombstone under their id (Shuffull#142), but that song lives on as the
+            // survivor; it was never deleted, so it doesn't belong in their deleted-songs list.
+            .Where(t => !context.SongMerges.Any(m => m.LoserSongId == t.SongId));
 
         if (!string.IsNullOrEmpty(request.Before))
         {

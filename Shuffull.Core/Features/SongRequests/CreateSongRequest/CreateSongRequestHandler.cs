@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nut.Results;
 using Shuffull.Core.Errors;
+using Shuffull.Core.Features.SongMerges;
 using Shuffull.Core.Models.Database;
 using Shuffull.Core.Models.Dtos;
 using Shuffull.Core.Models.Enums;
@@ -45,6 +46,9 @@ public class CreateSongRequestHandler(ShuffullContext context, TimeProvider time
                 .Where(s => s.ExternalSongId == request.ExternalSongId)
                 .OrderBy(s => s.SongId)
                 .FirstOrDefaultAsync(cancellationToken);
+            // A curator merged that upload into another copy (Shuffull#142): the library has the song, under the
+            // survivor's id, so the request completes on it rather than sending the producer to download a duplicate.
+            song ??= await SongMergeAliases.FindSurvivorOfSourceAsync(context, request.ExternalSongId, fileHash: null, cancellationToken);
 
             if (song is not null)
             {
