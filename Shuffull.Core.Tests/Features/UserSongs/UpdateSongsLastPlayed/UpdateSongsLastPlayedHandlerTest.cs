@@ -254,4 +254,55 @@ public class UpdateSongsLastPlayedHandlerTest : IDisposable
         Assert.Equal(0, result.Get().UpdatedCount);
         Assert.False(await _database.Context.UserSongs.AnyAsync(us => us.UserId == user.UserId));
     }
+
+    private async Task SeedMergeAsync(string loserId, string survivorId)
+    {
+        _database.Context.SongMerges.Add(new SongMerge
+        {
+            LoserSongId = loserId, SurvivorSongId = survivorId, LoserFileHash = Guid.NewGuid().ToString(), MergedByUserId = "curator",
+            MergedAt = DateTime.UtcNow, Version = DateTime.UtcNow,
+        });
+        await _database.Context.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task Handle_ForAMergedAwaySong_AdvancesTheSongItBecame()
+    {
+        // A play queued on a device before it pulled the merge counts for the survivor, where the merge moved the row.
+        var user = await SeedUserAsync(DateTime.UtcNow.AddDays(-10));
+        var survivor = await SeedUserSongAsync(user.UserId, DateTime.UtcNow.AddDays(-5));
+        await SeedMergeAsync("merged-away", survivor.SongId);
+        var played = DateTime.UtcNow;
+
+        var result = await _handler.Handle(
+            new UpdateSongsLastPlayedCommand(user.UserId, new[]
+            {
+                new SongLastPlayed("merged-away", played),
+                new SongLastPlayed(survivor.SongId, played.AddMinutes(-3)),
+            }),
+            CancellationToken.None);
+
+        Assert.True(result.IsOk, result.IsError ? result.GetError().Message : null);
+        Assert.Equal(1, result.Get().UpdatedCount);
+        var saved = await _database.Context.UserSongs.AsNoTracking().SingleAsync(us => us.UserId == user.UserId);
+        Assert.Equal((survivor.SongId, played), (saved.SongId, saved.LastPlayed));
+    }
+
+    [Fact]
+    public async Task Handle_FirstPlayOfAMergedAwaySong_AddsTheSongItBecame()
+    {
+        var user = await SeedUserAsync(DateTime.UtcNow.AddDays(-10));
+        var survivor = await SeedSongAsync();
+        await SeedMergeAsync("merged-away", survivor.SongId);
+        var played = DateTime.UtcNow;
+
+        var result = await _handler.Handle(
+            new UpdateSongsLastPlayedCommand(user.UserId, new[] { new SongLastPlayed("merged-away", played) }),
+            CancellationToken.None);
+
+        Assert.True(result.IsOk, result.IsError ? result.GetError().Message : null);
+        Assert.Equal(1, result.Get().UpdatedCount);
+        var saved = await _database.Context.UserSongs.AsNoTracking().SingleAsync(us => us.UserId == user.UserId);
+        Assert.Equal((survivor.SongId, played), (saved.SongId, saved.LastPlayed));
+    }
 }

@@ -132,7 +132,7 @@ public class MergeSongsHandler(ShuffullContext context)
                     onSurvivor.LikeStatus = Stronger(onSurvivor.LikeStatus, onLoser.LikeStatus);
                     onSurvivor.LastPlayed = onSurvivor.LastPlayed >= onLoser.LastPlayed ? onSurvivor.LastPlayed : onLoser.LastPlayed;
                     // A Keep of either copy is a Keep of the recording; the first one dates it (Shuffull#101).
-                    onSurvivor.KeptAt = onSurvivor.KeptAt is { } a && onLoser.KeptAt is { } b ? (a <= b ? a : b) : onSurvivor.KeptAt ?? onLoser.KeptAt;
+                    onSurvivor.KeptAt = Earlier(onSurvivor.KeptAt, onLoser.KeptAt);
                 }
                 onSurvivor.Version = versions.Next();
                 context.UserSongs.Remove(onLoser);
@@ -274,6 +274,9 @@ public class MergeSongsHandler(ShuffullContext context)
                 ResultErrors.FromException(ex, $"Could not merge the songs; nothing was changed. {ex.Message}"));
         }
     }
+
+    /// <summary>The earlier of two Keep times; either may be null (never kept).</summary>
+    public static DateTime? Earlier(DateTime? a, DateTime? b) => a is null ? b : b is null ? a : a <= b ? a : b;
 
     /// <summary>Love beats Like beats Dislike beats Neutral.</summary>
     public static LikeStatus Stronger(LikeStatus a, LikeStatus b) => Rank(a) >= Rank(b) ? a : b;

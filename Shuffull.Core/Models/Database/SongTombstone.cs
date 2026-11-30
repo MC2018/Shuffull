@@ -43,13 +43,16 @@ public class SongTombstone
     /// <summary>The user whose action caused the purge (for a merge, the curator).</summary>
     [Required]
     public string DeletedByUserId { get; set; }
-    /// <summary>The song's artists at purge time, joined with ", ". Null on rows written before it was recorded.</summary>
+    /// <summary>
+    /// The song's artists at purge time, joined with ", ". Null on rows written before it was recorded, and on a merge's
+    /// tombstone (that song lives on as the survivor, so the deleted-songs list leaves it out).
+    /// </summary>
     public string? ArtistNames { get; set; }
     /// <summary>The audition playlist whose deletion purged it. Null for a merge.</summary>
     public string? PlaylistId { get; set; }
     /// <summary>
     /// That playlist's name at purge time. The playlist row is deleted in the same transaction, so this is the only
-    /// place it survives. Null on rows written before it was recorded.
+    /// place it survives. Null on rows written before it was recorded, and for a merge.
     /// </summary>
     public string? PlaylistName { get; set; }
     [Required]

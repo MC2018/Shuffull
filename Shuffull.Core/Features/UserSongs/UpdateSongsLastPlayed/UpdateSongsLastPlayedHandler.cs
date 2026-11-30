@@ -1,6 +1,7 @@
 using MediatR;
 using Nut.Results;
 using Shuffull.Core.Errors;
+using Shuffull.Core.Features.SongMerges;
 using Shuffull.Core.Models.Database;
 using Shuffull.Core.Persistence.Repositories;
 using Shuffull.Core.Persistence.Specifications.Songs;
@@ -12,7 +13,22 @@ public class UpdateSongsLastPlayedHandler(IUnitOfWork unitOfWork) : IRequestHand
 {
     public async Task<Result<UpdateSongsLastPlayedResponse>> Handle(UpdateSongsLastPlayedCommand request, CancellationToken cancellationToken)
     {
-        var songIds = request.Updates.Select(u => u.SongId).ToList();
+        // A song merged away after the device queued the play: the play counts for the song it became, where the
+        // merge moved the user's row (or where a first play creates one), exactly as a Keep, Like or library add does.
+        var followed = await SongMergeAliases.FollowMergesAsync(
+            unitOfWork, request.Updates.Select(u => u.SongId).ToList(), cancellationToken);
+        if (followed.IsError)
+        {
+            return Result.Error<UpdateSongsLastPlayedResponse>(followed.GetError());
+        }
+        var survivors = followed.Get();
+        string Target(string songId) => survivors.TryGetValue(songId, out var survivorId) ? survivorId : songId;
+
+        // Keep the latest requested timestamp per song in case a song appears more than once.
+        var latestBySong = request.Updates
+            .GroupBy(u => Target(u.SongId))
+            .ToDictionary(g => g.Key, g => g.Max(u => u.LastPlayed));
+        var songIds = latestBySong.Keys.ToList();
 
         // Tracked load (no AsNoTracking) so the timestamp/version edits below are persisted by the
         // unit of work's change tracker.
@@ -25,11 +41,6 @@ public class UpdateSongsLastPlayedHandler(IUnitOfWork unitOfWork) : IRequestHand
         }
 
         var userSongs = userSongsResult.Get();
-
-        // Keep the latest requested timestamp per song in case a song appears more than once.
-        var latestBySong = request.Updates
-            .GroupBy(u => u.SongId)
-            .ToDictionary(g => g.Key, g => g.Max(u => u.LastPlayed));
 
         var now = DateTime.UtcNow;
         var updatedCount = 0;

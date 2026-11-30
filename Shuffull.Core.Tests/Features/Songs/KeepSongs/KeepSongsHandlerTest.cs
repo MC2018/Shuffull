@@ -403,12 +403,16 @@ public class KeepSongsHandlerTest : IDisposable
         var user = await SeedUserAsync();
         var survivor = await SeedSongAsync(exploratory: true, owner: user);
         await SeedMergeAsync("merged-away", survivor.SongId);
+        var before = DateTime.UtcNow;
 
         var result = await RunAsync(user.UserId, "merged-away");
 
         Assert.True(result.IsOk);
         Assert.Equal(new SongKeepResult("merged-away", KeepOutcomes.Kept), Assert.Single(result.Get().Results));
         Assert.False((await ReloadAsync(survivor.SongId)).Exploratory);
+        // The Keep's time lands on the survivor's row too (Shuffull#101), not just the promotion.
+        var kept = await ReloadUserSongAsync(user.UserId, survivor.SongId);
+        Assert.InRange(kept.KeptAt!.Value, before.AddSeconds(-1), DateTime.UtcNow.AddSeconds(1));
     }
 
     [Fact]
