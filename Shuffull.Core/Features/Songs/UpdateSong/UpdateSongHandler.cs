@@ -6,7 +6,7 @@ using Shuffull.Core.Persistence;
 using Shuffull.Core.Persistence.Repositories;
 using Shuffull.Core.Persistence.Specifications.Artists;
 using Shuffull.Core.Persistence.Specifications.Songs;
-using Shuffull.Shared.Tools;
+using Shuffull.Core.Tools;
 
 namespace Shuffull.Core.Features.Songs.UpdateSong;
 
@@ -56,7 +56,6 @@ public class UpdateSongHandler(IUnitOfWork unitOfWork, ShuffullContext context) 
         {
             await unitOfWork.Repository<SongArtist>().AddAsync(new SongArtist
             {
-                SongArtistId = IdGenerator.Generate(),
                 SongId = song.SongId,
                 ArtistId = artist.ArtistId,
             }, cancellationToken);

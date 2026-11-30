@@ -13,9 +13,10 @@ namespace Shuffull.Core.Features.Songs.KeepSongs;
 
 /// <summary>
 /// Promotes the caller's kept songs out of audition via <see cref="IAuditionPromotionService"/> — the same durable
-/// write RetagSongs makes before enriching, without the enrichment or the curator gate. Ownership-scoped: only
-/// songs the user has a <c>UserSong</c> for are promoted. A Keep for a song merged away since it was queued promotes the
-/// song it was merged into, and is reported under the id the app sent, so its outbox row clears.
+/// write RetagSongs makes before enriching, without the enrichment or the curator gate — and records when this user
+/// kept each one (<c>UserSong.KeptAt</c>). Ownership-scoped: only songs the user has a <c>UserSong</c> for are promoted.
+/// A Keep for a song merged away since it was queued promotes the song it was merged into, and is reported under the
+/// id the app sent, so its outbox row clears.
 ///
 /// <para>A refusal is also recorded as a <c>keep-refused:</c> health signal, which emails the owner (Shuffull#75):
 /// the app holds the playlist's delete while that Keep is outstanding, and shows nothing.</para>
@@ -82,15 +83,28 @@ public class KeepSongsHandler(IUnitOfWork unitOfWork, IAuditionPromotionService 
 
         // A failure aborts the whole batch rather than reporting per-item failures: the caller (the app's
         // outbox) then keeps its rows and retries, instead of reading "failed" as a verdict on the song.
-        var promoteResult = await promotion.PromoteAsync(toPromote, cancellationToken);
+        // KeepAsync also stamps the caller's KeptAt in the same commit, which is what the recap's keep rate reads.
+        var promoteResult = await promotion.KeepAsync(request.UserId, toPromote, cancellationToken);
         if (promoteResult.IsError)
         {
             return Result.Error<KeepSongsResponse>(promoteResult.GetError().WithMessage(
                 $"Could not record the keep for this batch; no songs were kept. {promoteResult.GetError().Message}"));
         }
 
+        // Read the links again now that the promotion has committed. A mix delete on another device can drop this
+        // user's link to a shared audition song between the read above and the promotion (Shuffull#87). The song
+        // survives for the other user, so the promotion still succeeds, but the song is no longer in this user's
+        // library, and reporting Kept would tell the app a Keep held that didn't.
+        var keptResult = await unitOfWork.Repository<UserSong>()
+            .ListAsync(new UserSongsByUserAndSongIdsSpec(request.UserId, toPromote).AsNoTracking(), cancellationToken);
+        if (keptResult.IsError)
+        {
+            return Result.Error<KeepSongsResponse>(keptResult.GetError());
+        }
+        var kept = keptResult.Get().Select(us => us.SongId).ToHashSet();
+
         var results = order
-            .Select(songId => owned.Contains(target[songId])
+            .Select(songId => kept.Contains(target[songId])
                 ? new SongKeepResult(songId, KeepOutcomes.Kept)
                 : new SongKeepResult(songId, KeepOutcomes.Failed, "Song is not in your library."))
             .ToList();

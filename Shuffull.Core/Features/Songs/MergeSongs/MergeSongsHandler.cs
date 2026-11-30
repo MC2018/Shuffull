@@ -13,11 +13,11 @@ namespace Shuffull.Core.Features.Songs.MergeSongs;
 /// Folds the loser into the survivor and deletes it, in one transaction. Nothing a user decided is lost:
 /// <list type="bullet">
 /// <item><c>UserSong</c>: one row per user on the survivor. The stronger <see cref="LikeStatus"/> wins (Love, then
-/// Like, then Dislike, then Neutral, so a Dislike survives only when neither side is liked) and so does the later
-/// <c>LastPlayed</c>.</item>
+/// Like, then Dislike, then Neutral, so a Dislike survives only when neither side is liked), and so does the later
+/// <c>LastPlayed</c>. The earlier <c>KeptAt</c> is kept.</item>
 /// <item><c>PlaylistSong</c>: re-pointed, or dropped when that playlist already holds the survivor. A playlist's
 /// current song is re-pointed too.</item>
-/// <item>Listens, replacement requests, YouTube rating requests and import records: re-pointed. When both songs have
+/// <item>Listens, replacement requests, YouTube rating requests, song requests and import records: re-pointed. When both songs have
 /// an open replacement request, the survivor's stays and the loser's is dropped.</item>
 /// <item>The survivor stops being an audition song if either side was kept or anyone likes either. A merge never
 /// turns a kept song back into an audition.</item>
@@ -123,6 +123,7 @@ public class MergeSongsHandler(ShuffullContext context)
                         SongId = survivorId,
                         LastPlayed = onLoser.LastPlayed,
                         LikeStatus = onLoser.LikeStatus,
+                        KeptAt = onLoser.KeptAt,
                     };
                     context.UserSongs.Add(onSurvivor);
                 }
@@ -130,6 +131,8 @@ public class MergeSongsHandler(ShuffullContext context)
                 {
                     onSurvivor.LikeStatus = Stronger(onSurvivor.LikeStatus, onLoser.LikeStatus);
                     onSurvivor.LastPlayed = onSurvivor.LastPlayed >= onLoser.LastPlayed ? onSurvivor.LastPlayed : onLoser.LastPlayed;
+                    // A Keep of either copy is a Keep of the recording; the first one dates it (Shuffull#101).
+                    onSurvivor.KeptAt = Earlier(onSurvivor.KeptAt, onLoser.KeptAt);
                 }
                 onSurvivor.Version = versions.Next();
                 context.UserSongs.Remove(onLoser);
@@ -247,6 +250,8 @@ public class MergeSongsHandler(ShuffullContext context)
                 .ExecuteUpdateAsync(set => set.SetProperty(r => r.SongId, survivorId), cancellationToken);
             await context.SongImports.Where(si => si.SongId == loserId)
                 .ExecuteUpdateAsync(set => set.SetProperty(si => si.SongId, (string?)survivorId), cancellationToken);
+            await context.SongRequests.Where(r => r.SongId == loserId)
+                .ExecuteUpdateAsync(set => set.SetProperty(r => r.SongId, (string?)survivorId), cancellationToken);
 
             // The loser's own metadata goes with it. Everything users own was moved above, and the rows are locked, so
             // the song delete has nothing left to cascade.
@@ -269,6 +274,9 @@ public class MergeSongsHandler(ShuffullContext context)
                 ResultErrors.FromException(ex, $"Could not merge the songs; nothing was changed. {ex.Message}"));
         }
     }
+
+    /// <summary>The earlier of two Keep times; either may be null (never kept).</summary>
+    public static DateTime? Earlier(DateTime? a, DateTime? b) => a is null ? b : b is null ? a : a <= b ? a : b;
 
     /// <summary>Love beats Like beats Dislike beats Neutral.</summary>
     public static LikeStatus Stronger(LikeStatus a, LikeStatus b) => Rank(a) >= Rank(b) ? a : b;

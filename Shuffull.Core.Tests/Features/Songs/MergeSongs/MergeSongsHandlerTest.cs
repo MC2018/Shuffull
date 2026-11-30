@@ -182,6 +182,58 @@ public class MergeSongsHandlerTest : IDisposable
         Assert.Equal(T0.AddDays(-1), (await UserSongAsync(me.UserId, survivor.SongId))!.LastPlayed);
     }
 
+    // A Keep of either copy is a Keep of the recording, dated by the first one (Shuffull#101).
+    [Theory]
+    [InlineData(null, 3, 3)]
+    [InlineData(5, null, 5)]
+    [InlineData(5, 3, 5)]
+    [InlineData(3, 5, 5)]
+    [InlineData(null, null, null)]
+    public async Task UserSong_KeepsTheEarlierKeptAt(int? survivorDaysAgo, int? loserDaysAgo, int? expectedDaysAgo)
+    {
+        var curator = await SeedUserAsync(curator: true);
+        var me = await SeedUserAsync();
+        var survivor = await SeedSongAsync("survivor");
+        var loser = await SeedSongAsync("loser");
+        DateTime? Ago(int? days) => days is { } d ? T0.AddDays(-d) : null;
+        if (survivorDaysAgo is not null)
+        {
+            await OwnAsync(me, survivor);
+        }
+        await OwnAsync(me, loser);
+        foreach (var row in await _database.Context.UserSongs.Where(us => us.UserId == me.UserId).ToListAsync())
+        {
+            row.KeptAt = Ago(row.SongId == survivor.SongId ? survivorDaysAgo : loserDaysAgo);
+        }
+        await _database.Context.SaveChangesAsync();
+
+        await MergeOkAsync(curator.UserId, survivor.SongId, loser.SongId);
+
+        Assert.Equal(Ago(expectedDaysAgo), (await UserSongAsync(me.UserId, survivor.SongId))!.KeptAt);
+    }
+
+    [Fact]
+    public async Task SongRequests_CompletedOnTheLoser_PointAtTheSurvivor()
+    {
+        var curator = await SeedUserAsync(curator: true);
+        var me = await SeedUserAsync();
+        var survivor = await SeedSongAsync("survivor");
+        var loser = await SeedSongAsync("loser", externalSongId: "yt-loser");
+        await OwnAsync(me, loser);
+        _database.Context.SongRequests.Add(new SongRequest
+        {
+            SongRequestId = "request-1", UserId = me.UserId, ExternalSongId = "yt-loser", Title = "loser",
+            TargetPlaylistName = "Requests · week of 2026-10-26", Status = SongRequestStatus.Completed, SongId = loser.SongId,
+            CreatedAt = T0, UpdatedAt = T0,
+        });
+        await _database.Context.SaveChangesAsync();
+
+        await MergeOkAsync(curator.UserId, survivor.SongId, loser.SongId);
+
+        await using var read = _database.CreateContext();
+        Assert.Equal(survivor.SongId, (await read.SongRequests.AsNoTracking().SingleAsync()).SongId);
+    }
+
     [Fact]
     public async Task Playlists_HoldTheSurvivorOnce_AndTheCurrentSongFollows()
     {
@@ -304,8 +356,8 @@ public class MergeSongsHandlerTest : IDisposable
         var loser = await SeedSongAsync("loser", externalSongId: "yt-loser", fileHash: "loser-hash");
         var artist = new Artist { ArtistId = "artist-1", Name = "Billy" };
         _database.Context.Artists.Add(artist);
-        _database.Context.SongArtists.Add(new SongArtist { SongArtistId = "sa-loser", SongId = loser.SongId, ArtistId = artist.ArtistId });
-        _database.Context.SongArtists.Add(new SongArtist { SongArtistId = "sa-survivor", SongId = survivor.SongId, ArtistId = artist.ArtistId });
+        _database.Context.SongArtists.Add(new SongArtist { SongId = loser.SongId, ArtistId = artist.ArtistId });
+        _database.Context.SongArtists.Add(new SongArtist { SongId = survivor.SongId, ArtistId = artist.ArtistId });
         var tag = new Mood { TagId = "tag-1", Name = "Chill" };
         _database.Context.Tags.Add(tag);
         _database.Context.SongTags.Add(new SongTag { SongTagId = "st-loser", SongId = loser.SongId, TagId = tag.TagId });
@@ -319,7 +371,7 @@ public class MergeSongsHandlerTest : IDisposable
 
         await using var read = _database.CreateContext();
         Assert.False(await read.Songs.AnyAsync(s => s.SongId == loser.SongId));
-        Assert.Equal("sa-survivor", (await read.SongArtists.AsNoTracking().SingleAsync()).SongArtistId);
+        Assert.Equal(survivor.SongId, (await read.SongArtists.AsNoTracking().SingleAsync()).SongId);
         Assert.False(await read.SongTags.AnyAsync());
         Assert.True(await read.Artists.AnyAsync(a => a.ArtistId == artist.ArtistId));
 

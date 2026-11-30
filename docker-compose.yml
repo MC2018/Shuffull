@@ -8,7 +8,9 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${DB_USER:-postgres}
-      POSTGRES_PASSWORD: ${DB_SA_PASSWORD:-Password!}
+      # DB_SA_PASSWORD is the pre-shuffull-workspace#115 name, still read so an un-renamed .env keeps
+      # working. The inner fallback goes with shuffull-workspace#132.
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-${DB_SA_PASSWORD:-Password!}}
       POSTGRES_DB: Shuffull
       # Store data in a SUBDIR of the mount, not the mount root. initdb chmods PGDATA to 0700; on a bind
       # mount (esp. a TrueNAS ZFS dataset) it often can't chmod the mount POINT itself ("could not change
@@ -37,9 +39,13 @@ services:
       context: .
       dockerfile: Dockerfile
     container_name: shuffull-api
+    # Come back by itself after a Docker restart or reboot, like the db (Shuffull#55). Without it the API
+    # stayed down after the 2026-10-16 `systemctl restart docker` until someone pressed Start.
+    restart: unless-stopped
+    # Only 7117: nothing listens on 5117 (ASPNETCORE_URLS is http://+:7117), and an unused published port is
+    # one more host port that can be left allocated and block the start ("port is already allocated").
     ports:
       - "7117:7117"
-      - "5117:5117"
     depends_on:
       db:
         condition: service_healthy
@@ -55,8 +61,8 @@ services:
       - DOTNET_gcServer=0
       # ── Secrets / cross-service config, supplied at runtime (NEVER baked into the image; the
       # appsettings.Production.json that held these is .dockerignored). Set real values in .env. ──
-      # DB connection points at the Postgres db service; password from DB_SA_PASSWORD, user from DB_USER.
-      - ConnectionStrings__Shuffull=Host=shuffull-db;Port=5432;Database=Shuffull;Username=${DB_USER:-postgres};Password=${DB_SA_PASSWORD:-Password!}
+      # DB connection points at the Postgres db service; password from DB_PASSWORD, user from DB_USER.
+      - ConnectionStrings__Shuffull=Host=shuffull-db;Port=5432;Database=Shuffull;Username=${DB_USER:-postgres};Password=${DB_PASSWORD:-${DB_SA_PASSWORD:-Password!}}
       # Token-signing key — the committed appsettings.json value is a public dummy; MUST override in prod.
       - Jwt__Secret=${JWT_SECRET}
       # Shared secret the producer sends as X-Import-Key (song POST + replacement-queue GET). Empty => rejected.
@@ -108,6 +114,11 @@ services:
       - Alerts__ResendApiKey=${RESEND_API_KEY:-}
       - Alerts__To=${ALERT_EMAIL_TO:-}
       - Alerts__From=${ALERT_EMAIL_FROM:-Shuffull Alerts <alerts@clausius.app>}
+      # ── Song request search (Shuffull#58). The API relays the app's search to the producer's
+      # GET /api/source-search, sending this key as X-Search-Key. Leave either empty and search answers 503
+      # and the capabilities endpoint reports songRequests: false; the API starts normally either way.
+      - Shuffull__SongRequests__BaseUrl=${SHUFFULL_SONG_REQUESTS_BASE_URL:-}
+      - Shuffull__SongRequests__Key=${SHUFFULL_SONG_REQUESTS_KEY:-}
     volumes:
       # Each generated folder is its own bind mount. Point SHUFFULL_*_DIR at dedicated
       # TrueNAS folders in .env, or leave unset to use local ./data/* directories.

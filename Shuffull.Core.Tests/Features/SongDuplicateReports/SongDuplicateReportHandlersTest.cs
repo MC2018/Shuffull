@@ -57,7 +57,7 @@ public class SongDuplicateReportHandlersTest : IDisposable
         {
             var artist = new Artist { ArtistId = Guid.NewGuid().ToString(), Name = name_ };
             _database.Context.Artists.Add(artist);
-            _database.Context.SongArtists.Add(new SongArtist { SongArtistId = Guid.NewGuid().ToString(), SongId = song.SongId, ArtistId = artist.ArtistId });
+            _database.Context.SongArtists.Add(new SongArtist { SongId = song.SongId, ArtistId = artist.ArtistId });
         }
         await _database.Context.SaveChangesAsync();
         return song;

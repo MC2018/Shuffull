@@ -40,14 +40,36 @@ public class KeepSongsHandlerTest : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    /// <summary>Records what was promoted and can be scripted to fail (a down/locked database).</summary>
+    /// <summary>Records what was kept, and for whom, and can be scripted to fail (a down/locked database).</summary>
     private sealed class SpyPromotion(Result<int>? scripted = null) : IAuditionPromotionService
     {
-        public List<IReadOnlyList<string>> Calls { get; } = [];
+        public List<(string UserId, IReadOnlyList<string> SongIds)> Calls { get; } = [];
         public Task<Result<int>> PromoteAsync(IReadOnlyList<string> songIds, CancellationToken cancellationToken = default!)
+            => throw new InvalidOperationException("A Keep goes through KeepAsync, which records its time.");
+        public Task<Result<int>> KeepAsync(string userId, IReadOnlyList<string> songIds, CancellationToken cancellationToken = default!)
         {
-            Calls.Add(songIds);
+            Calls.Add((userId, songIds));
             return Task.FromResult(scripted ?? Result.Ok(songIds.Count));
+        }
+    }
+
+    /// <summary>
+    /// Runs <paramref name="before"/> and then the real promotion, standing in for a write that commits between the
+    /// handler's ownership read and its promotion.
+    /// </summary>
+    private sealed class InterleavedPromotion(IAuditionPromotionService inner, Func<Task> before) : IAuditionPromotionService
+    {
+        public async Task<Result<int>> PromoteAsync(IReadOnlyList<string> songIds, CancellationToken cancellationToken = default!)
+        {
+            await before();
+            return await inner.PromoteAsync(songIds, cancellationToken);
+        }
+
+        // The handler keeps through KeepAsync, so this is the call the interleaved write has to precede.
+        public async Task<Result<int>> KeepAsync(string userId, IReadOnlyList<string> songIds, CancellationToken cancellationToken = default!)
+        {
+            await before();
+            return await inner.KeepAsync(userId, songIds, cancellationToken);
         }
     }
 
@@ -269,7 +291,98 @@ public class KeepSongsHandlerTest : IDisposable
         await new KeepSongsHandler(_database.UnitOfWork, spy, _signals)
             .Handle(new KeepSongsCommand(caller.UserId, [theirs.SongId, mine.SongId]), CancellationToken.None);
 
-        Assert.Equal([mine.SongId], Assert.Single(spy.Calls));
+        var call = Assert.Single(spy.Calls);
+        Assert.Equal(caller.UserId, call.UserId);
+        Assert.Equal([mine.SongId], call.SongIds);
+    }
+
+    private async Task<UserSong> ReloadUserSongAsync(string userId, string songId)
+    {
+        _database.Context.ChangeTracker.Clear();
+        return await _database.Context.UserSongs.AsNoTracking().SingleAsync(us => us.UserId == userId && us.SongId == songId);
+    }
+
+    [Fact]
+    public async Task Keep_RecordsItsTime_OnTheCallersUserSongOnly()
+    {
+        var caller = await SeedUserAsync();
+        var other = await SeedUserAsync();
+        var song = await SeedSongAsync(exploratory: true, owner: caller);
+        await _database.Context.UserSongs.AddAsync(new UserSong
+        {
+            UserId = other.UserId, SongId = song.SongId, LastPlayed = DateTime.MinValue, Version = OldVersion,
+        });
+        await _database.Context.SaveChangesAsync();
+        var before = DateTime.UtcNow;
+
+        await RunAsync(caller.UserId, song.SongId);
+
+        var mine = await ReloadUserSongAsync(caller.UserId, song.SongId);
+        Assert.NotNull(mine.KeptAt);
+        Assert.InRange(mine.KeptAt!.Value, before.AddSeconds(-1), DateTime.UtcNow.AddSeconds(1));
+        Assert.Equal(OldVersion, mine.Version); // KeptAt isn't synced, so the row's sync cursor stays put
+        Assert.Null((await ReloadUserSongAsync(other.UserId, song.SongId)).KeptAt);
+    }
+
+    [Fact]
+    public async Task Keep_OfASongAnotherUserAlreadyPromoted_StillRecordsThisUsersTime()
+    {
+        var user = await SeedUserAsync();
+        var song = await SeedSongAsync(exploratory: false, owner: user);
+
+        await RunAsync(user.UserId, song.SongId);
+
+        Assert.NotNull((await ReloadUserSongAsync(user.UserId, song.SongId)).KeptAt);
+        Assert.Equal(OldVersion, (await ReloadAsync(song.SongId)).Version);
+    }
+
+    [Fact]
+    public async Task ResentKeep_KeepsTheFirstTime()
+    {
+        var user = await SeedUserAsync();
+        var song = await SeedSongAsync(exploratory: true, owner: user);
+        await RunAsync(user.UserId, song.SongId);
+        var first = (await ReloadUserSongAsync(user.UserId, song.SongId)).KeptAt;
+
+        await Task.Delay(20);
+        await RunAsync(user.UserId, song.SongId);
+
+        Assert.Equal(first, (await ReloadUserSongAsync(user.UserId, song.SongId)).KeptAt);
+    }
+
+    [Fact]
+    public async Task LinkDroppedBeforeThePromotion_IsReportedNotInYourLibrary()
+    {
+        // A mix delete on another device drops the caller's link to a shared audition song after the handler read it
+        // (Shuffull#87). The song survives for the other user, so the promotion succeeds, but the caller no longer
+        // has it, so the Keep must not come back as Kept.
+        var caller = await SeedUserAsync();
+        var other = await SeedUserAsync();
+        var song = await SeedSongAsync(exploratory: true, owner: caller);
+        await _database.Context.UserSongs.AddAsync(new UserSong
+        {
+            UserId = other.UserId,
+            SongId = song.SongId,
+            LastPlayed = DateTime.MinValue,
+            Version = OldVersion,
+        });
+        await _database.Context.SaveChangesAsync();
+
+        var promotion = new InterleavedPromotion(_promotion, async () =>
+        {
+            await using var context = _database.CreateContext();
+            await context.UserSongs
+                .Where(us => us.UserId == caller.UserId && us.SongId == song.SongId)
+                .ExecuteDeleteAsync();
+        });
+
+        var result = await new KeepSongsHandler(_database.UnitOfWork, promotion, _signals)
+            .Handle(new KeepSongsCommand(caller.UserId, [song.SongId]), CancellationToken.None);
+
+        Assert.True(result.IsOk);
+        Assert.Equal(
+            new SongKeepResult(song.SongId, KeepOutcomes.Failed, "Song is not in your library."),
+            Assert.Single(result.Get().Results));
     }
 
     /// <summary>Records that <paramref name="loserId"/> was merged into <paramref name="survivorId"/> (the loser row is gone).</summary>
@@ -290,12 +403,16 @@ public class KeepSongsHandlerTest : IDisposable
         var user = await SeedUserAsync();
         var survivor = await SeedSongAsync(exploratory: true, owner: user);
         await SeedMergeAsync("merged-away", survivor.SongId);
+        var before = DateTime.UtcNow;
 
         var result = await RunAsync(user.UserId, "merged-away");
 
         Assert.True(result.IsOk);
         Assert.Equal(new SongKeepResult("merged-away", KeepOutcomes.Kept), Assert.Single(result.Get().Results));
         Assert.False((await ReloadAsync(survivor.SongId)).Exploratory);
+        // The Keep's time lands on the survivor's row too (Shuffull#101), not just the promotion.
+        var kept = await ReloadUserSongAsync(user.UserId, survivor.SongId);
+        Assert.InRange(kept.KeptAt!.Value, before.AddSeconds(-1), DateTime.UtcNow.AddSeconds(1));
     }
 
     [Fact]

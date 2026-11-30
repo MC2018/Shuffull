@@ -13,10 +13,13 @@ request bodies, when the API stops binding them.
 | `playlists-list` | `POST /api/v1/playlists/list` | app |
 | `playlists-create` | `PUT /api/v1/playlists` | app |
 | `users-me` | `GET /api/v1/users/me` | app |
-| `users-authenticate` | `POST /api/v1/users/authenticate` and `POST /api/v1/users` | app |
+| `users-authenticate` | `POST /api/v1/users/authenticate`, `POST /api/v1/users` and `POST /api/v1/users/me/password` | app |
 | `songs-keep` | `POST /api/v1/songs/keep` | app |
 | `songs-sizes` | `GET /api/v1/songs/sizes` | app (ShuffullApp#226) |
 | `listens` | `POST /api/v1/listens` | app (ShuffullApp#57) |
+| `devices-checkin` | `PUT /api/v1/devices/{deviceId}` | app (ShuffullApp#58) |
+| `playback-session` | `PUT /api/v1/playback/sessions/{deviceId}`, and `POST .../takeover`, `.../command` and `.../command/{commandId}/ack` | app (ShuffullApp#194) |
+| `playback-sessions` | `GET /api/v1/playback/sessions` | app (ShuffullApp#194) |
 | `listens-stats` | `GET /api/v1/listens/stats` | app (ShuffullApp#115) |
 | `recap` | `GET /api/v1/recap/{year}` | app (ShuffullApp#116) |
 | `genre-jams` | `GET /api/v1/genre-jams` | app (ShuffullApp#214) |
@@ -33,15 +36,26 @@ request bodies, when the API stops binding them.
 | `tags` | `GET /api/v1/tags` | app |
 | `songs-pending-tags` | `GET /api/v1/songs/pending-tags` | funnel |
 | `songs-library` | `GET /api/v1/songs/library` | funnel |
+| `songs-deleted` | `GET /api/v1/songs/deleted` | app (ShuffullApp#59) |
 | `youtube-ratings` | `GET /api/v1/youtube-ratings` | funnel |
 | `replacements` | `GET /api/v1/replacements` | funnel |
+| `song-requests` | `GET /api/v1/song-requests` | app |
+| `song-requests-create` | `POST /api/v1/song-requests`, and `DELETE /api/v1/song-requests/{id}` (the cancelled request) | app |
+| `song-requests-pending` | `GET /api/v1/song-requests?status=Pending` | funnel (YoutubeFunnel#21) |
+| `song-requests-ack-response` | `POST /api/v1/song-requests/ack` | funnel (YoutubeFunnel#21) |
+| `song-requests-search` | `GET /api/v1/song-requests/search` | app |
+| `capabilities` | `GET /api/v1/capabilities` | app |
 | `songs-tags` | `POST /api/v1/songs/{id}/tags` (request body) | funnel sends |
 | `youtube-ratings-ack` | `POST /api/v1/youtube-ratings/ack` (request body) | funnel sends |
 | `songs-pending-tags-holds` | `POST /api/v1/songs/pending-tags/holds` (request body) | funnel sends |
+| `song-requests-ack` | `POST /api/v1/song-requests/ack` (request body) | funnel sends (YoutubeFunnel#21) |
+| `source-search` | `GET /api/source-search` on the funnel's web-api: the funnel's answer, which the API's search relay reads | funnel sends (YoutubeFunnel#21) |
+| `source-search-request` | `GET /api/source-search` on the funnel's web-api: the request the API sends (method, path and query, key header; the key is a placeholder) | funnel receives (YoutubeFunnel#21) |
 | `song-imports-details` | `POST /api/v1/song-imports` (the multipart `details` part, read with Newtonsoft) | funnel sends |
 | `song-lyrics` | `PUT /api/v1/song-lyrics` (request body) | funnel sends |
 | `listens-request` | `POST /api/v1/listens` (request body) | app sends (ShuffullApp#57) |
 | `users-authenticate-request` | `POST /api/v1/users/authenticate` and `POST /api/v1/users` (request body) | app sends |
+| `users-me-password-request` | `POST /api/v1/users/me/password` (request body; the response is `users-authenticate`) | app sends (ShuffullApp#158) |
 | `songs-list-request` | `POST /api/v1/songs/list` (request body) | app sends |
 | `playlists-list-request` | `POST /api/v1/playlists/list` (request body) | app sends |
 | `user-songs-create` | `PUT /api/v1/user-songs` (request body) | app sends |
@@ -51,6 +65,11 @@ request bodies, when the API stops binding them.
 | `songs-keep-request` | `POST /api/v1/songs/keep` (request body) | app sends |
 | `songs-retag-request` | `POST /api/v1/songs/retag` (request body) | app sends |
 | `replacements-request` | `POST /api/v1/replacements` (request body) | app sends |
+| `song-requests-create-request` | `POST /api/v1/song-requests` (request body) | app sends (ShuffullApp#107) |
+| `devices-checkin-request` | `PUT /api/v1/devices/{deviceId}` (request body) | app sends (ShuffullApp#58) |
+| `playback-session-request` | `PUT /api/v1/playback/sessions/{deviceId}` (request body) | app sends (ShuffullApp#194) |
+| `playback-takeover-request` | `POST /api/v1/playback/sessions/{deviceId}/takeover` (request body) | app sends (ShuffullApp#194) |
+| `playback-command-request` | `POST /api/v1/playback/sessions/{deviceId}/command` (request body) | app sends (ShuffullApp#194) |
 | `genre-jams-save-request` | `PUT /api/v1/genre-jams/{id}` (request body) | app sends (ShuffullApp#214) |
 | `song-duplicate-reports-request` | `POST /api/v1/song-duplicate-reports` (request body) | app sends (ShuffullApp#219) |
 | `song-duplicate-reports-resolve-request` | `POST /api/v1/song-duplicate-reports/resolve` (request body) | app sends (ShuffullApp#221) |

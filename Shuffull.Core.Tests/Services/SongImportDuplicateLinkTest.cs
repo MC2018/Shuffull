@@ -1,18 +1,25 @@
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.EntityFrameworkCore;
 using Nut.Results;
 using Shuffull.Api.Services;
 using Shuffull.Core.Models.Database;
 using Shuffull.Core.Features.Playlists.DeletePlaylist;
 using Shuffull.Core.Models.Enums;
+using Shuffull.Core.Features.SongRequests;
+using Shuffull.Core.Features.Songs.GetPendingTagSongs;
 using Shuffull.Core.Tests.Infrastructure;
 using static Shuffull.Core.Tests.Infrastructure.SongImportHarness;
-using Shuffull.Shared.Tools;
+using Shuffull.Core.Tools;
+using Shuffull.Metadata.Tools;
 
 namespace Shuffull.Core.Tests.Services;
 
 /// <summary>
 /// A duplicate import still links the song it matched to the user and playlist it was for (MC2018/Shuffull#56).
-/// The existing song's audio, tags and metadata are left alone; a liked import only promotes it out of Exploratory.
+/// The existing song's audio, tags and metadata are left alone; a liked import, or one that isn't an audition, only
+/// promotes it out of Exploratory.
 /// </summary>
 public class SongImportDuplicateLinkTest : IDisposable
 {
@@ -92,13 +99,46 @@ public class SongImportDuplicateLinkTest : IDisposable
     private Task<SongImport> RunImportAsync(SongImport songImport, byte[] audio) =>
         SongImportHarness.RunImportAsync(_database, songImport, audio);
 
-    private async Task<Result> LinkAsync(SongImport songImport)
+    private async Task<Result> LinkAsync(SongImport songImport, ILogger? logger = null)
     {
         using var context = _database.CreateContext();
-        return await SongImportService.LinkDuplicateCoreAsync(context, "song-1", songImport);
+        return await SongImportService.LinkDuplicateCoreAsync(context, "song-1", songImport, logger ?? NullLogger.Instance);
     }
 
+    /// <summary>Keeps the warnings, to see a request the import couldn't complete reported.</summary>
+    private sealed class WarningLog : ILogger
+    {
+        public List<string> Warnings { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == LogLevel.Warning)
+            {
+                Warnings.Add(formatter(state, exception));
+            }
+        }
+    }
+
+    private async Task<SongRequest> SeedRequestAsync(string id, string userId, SongRequestStatus status = SongRequestStatus.Downloading)
+    {
+        var request = new SongRequest
+        {
+            SongRequestId = id, UserId = userId, ExternalSongId = "yt-1", Title = "Everybody Wants You",
+            TargetPlaylistName = SongRequestRules.PlaylistName(SongVersion), Status = status,
+            CreatedAt = SongVersion, UpdatedAt = SongVersion,
+        };
+        _database.Context.SongRequests.Add(request);
+        await _database.Context.SaveChangesAsync();
+        return request;
+    }
+
+    private Task<SongRequest> ReadRequestAsync(string id) =>
+        _database.CreateContext().SongRequests.AsNoTracking().SingleAsync(r => r.SongRequestId == id);
+
     private Task<Song> ReadSongAsync() => _database.CreateContext().Songs.AsNoTracking().SingleAsync(s => s.SongId == "song-1");
+
+    private Task<Song> ReadSongByExternalIdAsync() => _database.CreateContext().Songs.AsNoTracking().SingleAsync(s => s.ExternalSongId == "yt-1");
 
     [Fact]
     public async Task ImportNext_DuplicateForAnotherUser_LinksTheExistingSongAndCompletesTheImport()
@@ -183,21 +223,111 @@ public class SongImportDuplicateLinkTest : IDisposable
         Assert.False(song.Exploratory);
         Assert.True(song.Version > SongVersion);
         using var read = _database.CreateContext();
-        Assert.Equal(LikeStatus.Like, (await read.UserSongs.AsNoTracking().SingleAsync(us => us.UserId == userB.UserId)).LikeStatus);
+        var userSongB = await read.UserSongs.AsNoTracking().SingleAsync(us => us.UserId == userB.UserId);
+        Assert.Equal(LikeStatus.Like, userSongB.LikeStatus);
+        Assert.NotNull(userSongB.KeptAt); // a liked import is B's Keep (Shuffull#101)
     }
 
     [Fact]
-    public async Task LinkDuplicateCoreAsync_NeutralDuplicateOfAnAuditionSong_LeavesItExploratory()
+    public async Task LinkDuplicateCoreAsync_NeutralAuditionDuplicateOfAnAuditionSong_LeavesItExploratory()
     {
         var userA = await SeedUserAsync("a");
         var userB = await SeedUserAsync("b");
         await SeedOwnedSongAsync(userA.UserId, exploratory: true);
 
-        Assert.True((await LinkAsync(NewImport(userB.UserId))).IsOk);
+        Assert.True((await LinkAsync(NewImport(userB.UserId, exploratory: true))).IsOk);
 
         var song = await ReadSongAsync();
         Assert.True(song.Exploratory);
         Assert.Equal(SongVersion, song.Version);
+        using var read = _database.CreateContext();
+        Assert.Null((await read.UserSongs.AsNoTracking().SingleAsync(us => us.UserId == userB.UserId)).KeptAt);
+    }
+
+    [Fact]
+    public async Task LinkDuplicateCoreAsync_RequestedDuplicateOfAnAuditionSong_LeavesItExploratory()
+    {
+        // A request is an audition, whatever the producer's flag says.
+        var userA = await SeedUserAsync("a");
+        var userB = await SeedUserAsync("b");
+        await SeedOwnedSongAsync(userA.UserId, exploratory: true);
+        var request = await SeedRequestAsync("request-b", userB.UserId);
+        var import = NewImport(userB.UserId, playlistName: request.TargetPlaylistName);
+        import.SongRequestId = request.SongRequestId;
+
+        Assert.True((await LinkAsync(import)).IsOk);
+
+        Assert.True((await ReadSongAsync()).Exploratory);
+        using var read = _database.CreateContext();
+        Assert.Null((await read.UserSongs.AsNoTracking().SingleAsync(us => us.UserId == userB.UserId)).KeptAt);
+    }
+
+    [Fact]
+    public async Task LinkDuplicateCoreAsync_NonAuditionDuplicateOfAnAuditionSong_PromotesIt()
+    {
+        // A Standard funnel source or a manual upload wants the song kept (YoutubeFunnel#90), even for a user who
+        // already has it.
+        var userA = await SeedUserAsync("a");
+        await SeedOwnedSongAsync(userA.UserId, exploratory: true);
+
+        Assert.True((await LinkAsync(NewImport(userA.UserId, playlistId: "playlist-A's mix"))).IsOk);
+
+        var song = await ReadSongAsync();
+        Assert.False(song.Exploratory);
+        Assert.True(song.Version > SongVersion);
+        // Nothing else moves: tags, the user's own like and the playlist stay as they were.
+        Assert.Equal("gpt-5.6-terra", song.TagModel);
+        using var read = _database.CreateContext();
+        var userSong = await read.UserSongs.AsNoTracking().SingleAsync();
+        Assert.Equal(LikeStatus.Like, userSong.LikeStatus);
+        Assert.Equal(SongVersion, userSong.Version);
+        Assert.Equal(SongVersion, (await read.Playlists.AsNoTracking().SingleAsync()).Version);
+        // ...except the Keep's time on the importing user's existing UserSong (Shuffull#101).
+        Assert.NotNull(userSong.KeptAt);
+    }
+
+    [Fact]
+    public async Task ImportNext_BumpedStandardVideo_ReachesItsOwnUserInTheirPlaylist_QueuedForTagging()
+    {
+        // YoutubeFunnel#90: a request bumps a Standard-tier video off the main lane. The request lane imports it for
+        // the requester (an audition, which creates the song), then for the video's own target with the main lane's
+        // tier. That second import is a duplicate link, and it must leave the main lane's user with a kept song that
+        // pending-tags hands out, not an untagged audition.
+        var owner = await SeedUserAsync("owner");
+        var requester = await SeedUserAsync("requester");
+        var request = await SeedRequestAsync("request-r", requester.UserId);
+        var requested = NewImport(requester.UserId, playlistName: request.TargetPlaylistName, exploratory: true);
+        requested.SongRequestId = request.SongRequestId;
+        await RunImportAsync(requested, AudioBytes);
+        Assert.True((await ReadSongByExternalIdAsync()).Exploratory);
+
+        var own = await RunImportAsync(NewImport(owner.UserId, playlistName: "Mix · week of 2026-11-02"), AudioBytes);
+
+        Assert.Equal(SongImportState.Completed, own.State);
+        var song = await ReadSongByExternalIdAsync();
+        Assert.Equal(song.SongId, own.SongId);
+        Assert.False(song.Exploratory);
+        Assert.Null(song.TagModel);
+        using var read = _database.CreateContext();
+        var mix = await read.Playlists.AsNoTracking().SingleAsync(p => p.UserId == owner.UserId);
+        Assert.Equal("Mix · week of 2026-11-02", mix.Name);
+        Assert.False(mix.IsExploratory);
+        Assert.True(await read.PlaylistSongs.AnyAsync(ps => ps.PlaylistId == mix.PlaylistId && ps.SongId == song.SongId));
+        Assert.True(await read.UserSongs.AnyAsync(us => us.UserId == owner.UserId && us.SongId == song.SongId));
+        Assert.Equal(SongRequestStatus.Completed, (await ReadRequestAsync(request.SongRequestId)).Status);
+
+        var strengths = new ModelStrengths(new Dictionary<string, int> { ["weak-model"] = 10, ["strong-model"] = 30 });
+        var aiConfig = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["AI:Tiers:Weak"] = "OpenAI",
+            ["AI:Tiers:Strong"] = "OpenAI",
+            ["AI:OpenAI:WeakModelName"] = "weak-model",
+            ["AI:OpenAI:StrongModelName"] = "strong-model",
+        }).Build();
+        var pendingTags = new GetPendingTagSongsHandler(read, strengths, aiConfig, new RecordingHealthSignals(), TimeProvider.System);
+
+        var pending = await pendingTags.Handle(new GetPendingTagSongsQuery(25, null, null), CancellationToken.None);
+        Assert.Equal(song.SongId, Assert.Single(pending.Get().Songs).SongId);
     }
 
     [Fact]
@@ -257,10 +387,11 @@ public class SongImportDuplicateLinkTest : IDisposable
     }
 
     [Fact]
-    public async Task AuditionSongSharedByTwoUsers_SurvivesEitherUsersMixDelete()
+    public async Task AuditionSongSharedByTwoUsers_EachMixDeleteDropsThatUsersLink_AndTheLastPurgesIt()
     {
-        // Pins today's purge rules for a song two users each got from an audition import: each user's link spares
-        // it from the other's delete, so it is never lost, and also never purged (MC2018/Shuffull#87).
+        // Two users each got one song from an audition import, and neither kept it (MC2018/Shuffull#87). The first
+        // delete can't purge it, since the other user still has it, so it drops the deleting user's own link. The
+        // second delete then finds nobody holding it and purges the song.
         var userA = await SeedUserAsync("a");
         var userB = await SeedUserAsync("b");
         await SeedOwnedSongAsync(userA.UserId, exploratory: true);
@@ -273,22 +404,74 @@ public class SongImportDuplicateLinkTest : IDisposable
         Assert.True((await LinkAsync(NewImport(userB.UserId, playlistName: "B's audition", exploratory: true))).IsOk);
         var playlistB = await _database.CreateContext().Playlists.AsNoTracking().SingleAsync(p => p.UserId == userB.UserId);
 
-        foreach (var (userId, playlistId) in new[] { (userA.UserId, "playlist-A's mix"), (userB.UserId, playlistB.PlaylistId) })
+        using (var context = _database.CreateContext())
         {
-            using var context = _database.CreateContext();
-            var deleted = await new DeletePlaylistHandler(context).Handle(new DeletePlaylistCommand(userId, playlistId), CancellationToken.None);
+            var deleted = await new DeletePlaylistHandler(context).Handle(new DeletePlaylistCommand(userA.UserId, "playlist-A's mix"), CancellationToken.None);
+            Assert.True(deleted.IsOk);
+            Assert.Empty(deleted.Get().PurgedSongIds);
+        }
+        using (var read = _database.CreateContext())
+        {
+            Assert.True((await read.Songs.AsNoTracking().SingleAsync()).Exploratory);
+            var holder = Assert.Single(await read.UserSongs.AsNoTracking().ToListAsync());
+            Assert.Equal(userB.UserId, holder.UserId);
+        }
+
+        using (var context = _database.CreateContext())
+        {
+            var deleted = await new DeletePlaylistHandler(context).Handle(new DeletePlaylistCommand(userB.UserId, playlistB.PlaylistId), CancellationToken.None);
+            Assert.True(deleted.IsOk);
+            Assert.Equal(["song-1"], deleted.Get().PurgedSongIds);
+        }
+        using (var read = _database.CreateContext())
+        {
+            Assert.False(await read.Songs.AnyAsync());
+            Assert.False(await read.UserSongs.AnyAsync());
+        }
+    }
+
+    [Fact]
+    public async Task AuditionSongAnotherUserKept_SurvivesTheMixDelete_InTheirLibrary()
+    {
+        // A kept the song B is auditioning: B's mix delete takes B's link only when the song is still un-kept, so here
+        // the song and A's library entry both stay (MC2018/Shuffull#87).
+        var userA = await SeedUserAsync("a");
+        var userB = await SeedUserAsync("b");
+        await SeedOwnedSongAsync(userA.UserId, exploratory: true);
+        using (var context = _database.CreateContext())
+        {
+            (await context.UserSongs.SingleAsync()).LikeStatus = LikeStatus.Neutral;
+            (await context.Playlists.SingleAsync()).IsExploratory = true;
+            await context.SaveChangesAsync();
+        }
+        Assert.True((await LinkAsync(NewImport(userB.UserId, playlistName: "B's audition", exploratory: true))).IsOk);
+        var playlistB = await _database.CreateContext().Playlists.AsNoTracking().SingleAsync(p => p.UserId == userB.UserId);
+        using (var context = _database.CreateContext())
+        {
+            // A's Keep, as AuditionPromotionService records it.
+            (await context.Songs.SingleAsync()).Exploratory = false;
+            await context.SaveChangesAsync();
+        }
+
+        using (var context = _database.CreateContext())
+        {
+            var deleted = await new DeletePlaylistHandler(context).Handle(new DeletePlaylistCommand(userB.UserId, playlistB.PlaylistId), CancellationToken.None);
             Assert.True(deleted.IsOk);
             Assert.Empty(deleted.Get().PurgedSongIds);
         }
 
-        Assert.True((await ReadSongAsync()).Exploratory);
+        using var read = _database.CreateContext();
+        Assert.True(await read.Songs.AnyAsync(s => s.SongId == "song-1"));
+        Assert.True(await read.UserSongs.AnyAsync(us => us.UserId == userA.UserId && us.SongId == "song-1"));
+        Assert.True(await read.PlaylistSongs.AnyAsync(ps => ps.PlaylistId == "playlist-A's mix"));
     }
 
     [Fact]
     public async Task AuditionDuplicateOfAKeptSong_StaysInTheSecondUsersLibraryAfterTheirMixDelete()
     {
-        // Pins today's behaviour (MC2018/Shuffull#87): the purge only removes Exploratory songs, so B's un-kept
-        // audition link to A's kept song loses its playlist but keeps its UserSong. The song itself is safe.
+        // Pins today's behaviour (MC2018/Shuffull#87, still open): B's audition link to a song A already kept loses its
+        // playlist but keeps its UserSong. Dropping it needs to know that B never kept the song, and nothing records
+        // which user kept a song yet. The song itself is safe.
         var userA = await SeedUserAsync("a");
         var userB = await SeedUserAsync("b");
         await SeedOwnedSongAsync(userA.UserId);
@@ -314,10 +497,69 @@ public class SongImportDuplicateLinkTest : IDisposable
         var userB = await SeedUserAsync("b");
         using var context = _database.CreateContext();
 
-        var result = await SongImportService.LinkDuplicateCoreAsync(context, "gone", NewImport(userB.UserId));
+        var result = await SongImportService.LinkDuplicateCoreAsync(context, "gone", NewImport(userB.UserId), NullLogger.Instance);
 
         Assert.True(result.IsError);
         Assert.False(await _database.CreateContext().UserSongs.AnyAsync());
+    }
+    [Fact]
+    public async Task LinkDuplicateCoreAsync_ForAnOpenSongRequest_CompletesIt_InAnAuditionPlaylist()
+    {
+        var userA = await SeedUserAsync("a");
+        var userB = await SeedUserAsync("b");
+        await SeedOwnedSongAsync(userA.UserId);
+        var request = await SeedRequestAsync("request-b", userB.UserId);
+        var log = new WarningLog();
+
+        // Not marked exploratory by the producer: the request alone makes the weekly playlist an audition one.
+        var import = NewImport(userB.UserId, playlistName: request.TargetPlaylistName);
+        import.SongRequestId = request.SongRequestId;
+        Assert.True((await LinkAsync(import, log)).IsOk);
+
+        var done = await ReadRequestAsync(request.SongRequestId);
+        Assert.Equal(SongRequestStatus.Completed, done.Status);
+        Assert.Equal("song-1", done.SongId);
+        using var read = _database.CreateContext();
+        var playlist = await read.Playlists.AsNoTracking().SingleAsync(p => p.UserId == userB.UserId && p.Name == request.TargetPlaylistName);
+        Assert.True(playlist.IsExploratory);
+        Assert.Empty(log.Warnings);
+    }
+
+    [Fact]
+    public async Task LinkDuplicateCoreAsync_WithAnotherUsersRequestId_LinksTheSong_LeavesTheRequest_AndWarns()
+    {
+        var userA = await SeedUserAsync("a");
+        var userB = await SeedUserAsync("b");
+        await SeedOwnedSongAsync(userA.UserId);
+        var request = await SeedRequestAsync("request-a", userA.UserId);
+        var log = new WarningLog();
+
+        var import = NewImport(userB.UserId);
+        import.SongRequestId = request.SongRequestId;
+        Assert.True((await LinkAsync(import, log)).IsOk);
+
+        var untouched = await ReadRequestAsync(request.SongRequestId);
+        Assert.Equal(SongRequestStatus.Downloading, untouched.Status);
+        Assert.Null(untouched.SongId);
+        Assert.True(await _database.CreateContext().UserSongs.AnyAsync(us => us.UserId == userB.UserId && us.SongId == "song-1"));
+        Assert.Contains("request-a", Assert.Single(log.Warnings));
+    }
+
+    [Fact]
+    public async Task LinkDuplicateCoreAsync_ForACancelledRequest_LeavesItCancelled_WithoutAWarning()
+    {
+        var userA = await SeedUserAsync("a");
+        await SeedOwnedSongAsync(userA.UserId);
+        var userB = await SeedUserAsync("b");
+        var request = await SeedRequestAsync("request-b", userB.UserId, SongRequestStatus.Cancelled);
+        var log = new WarningLog();
+
+        var import = NewImport(userB.UserId);
+        import.SongRequestId = request.SongRequestId;
+        Assert.True((await LinkAsync(import, log)).IsOk);
+
+        Assert.Equal(SongRequestStatus.Cancelled, (await ReadRequestAsync(request.SongRequestId)).Status);
+        Assert.Empty(log.Warnings);
     }
 
     /// <summary>A curator merged an earlier copy ("song-loser", from <c>yt-loser</c>) into song-1 (Shuffull#142).</summary>

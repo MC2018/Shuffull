@@ -37,13 +37,8 @@ public class SongDuplicateReportsController : ControllerBase
     /// </summary>
     [HttpPost]
     [Authorize]
-    public async Task<IActionResult> Report([FromBody] ReportSongDuplicatesRequest request, CancellationToken cancellationToken)
+    public async Task<IActionResult> Report([FromCurrentUser] User user, [FromBody] ReportSongDuplicatesRequest request, CancellationToken cancellationToken)
     {
-        if (HttpContext.Items["User"] is not User user)
-        {
-            return Unauthorized();
-        }
-
         return this.ToActionResult(await _mediator.Send(new ReportSongDuplicatesCommand(user.UserId, request.Reports ?? []), cancellationToken));
     }
 
@@ -53,13 +48,8 @@ public class SongDuplicateReportsController : ControllerBase
     /// </summary>
     [HttpGet("mine")]
     [Authorize]
-    public async Task<IActionResult> GetMine([FromQuery] DateTime afterDate, [FromQuery] string? afterId, CancellationToken cancellationToken)
+    public async Task<IActionResult> GetMine([FromCurrentUser] User user, [FromQuery] DateTime afterDate, [FromQuery] string? afterId, CancellationToken cancellationToken)
     {
-        if (HttpContext.Items["User"] is not User user)
-        {
-            return Unauthorized();
-        }
-
         return this.ToActionResult(await _mediator.Send(new GetMySongDuplicateReportsQuery(user.UserId, afterDate, afterId), cancellationToken));
     }
 
@@ -69,13 +59,8 @@ public class SongDuplicateReportsController : ControllerBase
     /// </summary>
     [HttpDelete("{reportId}")]
     [Authorize]
-    public async Task<IActionResult> Withdraw(string reportId, CancellationToken cancellationToken)
+    public async Task<IActionResult> Withdraw([FromCurrentUser] User user, string reportId, CancellationToken cancellationToken)
     {
-        if (HttpContext.Items["User"] is not User user)
-        {
-            return Unauthorized();
-        }
-
         return this.ToActionResult(await _mediator.Send(new WithdrawSongDuplicateReportCommand(user.UserId, reportId), cancellationToken));
     }
 
@@ -88,13 +73,8 @@ public class SongDuplicateReportsController : ControllerBase
     /// <summary>Curator only: close every open report on a pair as "notDuplicate" or "keptBoth".</summary>
     [HttpPost("resolve")]
     [Authorize]
-    public async Task<IActionResult> Resolve([FromBody] ResolveSongDuplicateReportsRequest request, CancellationToken cancellationToken)
+    public async Task<IActionResult> Resolve([FromCurrentUser] User user, [FromBody] ResolveSongDuplicateReportsRequest request, CancellationToken cancellationToken)
     {
-        if (HttpContext.Items["User"] is not User user)
-        {
-            return Unauthorized();
-        }
-
         var command = new ResolveSongDuplicateReportsCommand(user.UserId, request.SongId, request.OtherSongId, request.Resolution);
         return this.ToActionResult(await _mediator.Send(command, cancellationToken));
     }

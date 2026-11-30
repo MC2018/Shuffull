@@ -42,7 +42,7 @@ internal sealed class RecapFixture(ShuffullContext context, string userId)
             {
                 context.Artists.Add(new Artist { ArtistId = artistId, Name = artist });
             }
-            context.SongArtists.Add(new SongArtist { SongArtistId = $"{songId}-{artistId}", SongId = songId, ArtistId = artistId });
+            context.SongArtists.Add(new SongArtist { SongId = songId, ArtistId = artistId });
         }
         foreach (var tag in tags ?? [])
         {
@@ -65,12 +65,13 @@ internal sealed class RecapFixture(ShuffullContext context, string userId)
         return mood;
     }
 
-    public void Owns(string songId, LikeStatus likeStatus = LikeStatus.Neutral, string? owner = null)
+    public void Owns(string songId, LikeStatus likeStatus = LikeStatus.Neutral, string? owner = null, DateTime? keptAt = null)
         => context.UserSongs.Add(new UserSong
         {
             UserId = owner ?? userId,
             SongId = songId,
             LikeStatus = likeStatus,
+            KeptAt = keptAt,
             LastPlayed = Utc(2026, 1, 1),
             Version = Utc(2026, 1, 1),
         });

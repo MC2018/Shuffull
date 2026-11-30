@@ -18,15 +18,17 @@ public static class SongMergeAliases
 
     /// <summary>
     /// The live song a re-import of a merged-away source belongs to: the survivor of the merge whose loser had this
-    /// source id or this audio hash. Null when no merge matches, or its chain ends at a song that is gone.
+    /// source id or this audio hash (either may be null). Null when no merge matches, or its chain ends at a song that
+    /// is gone.
     /// </summary>
     public static async Task<Song?> FindSurvivorOfSourceAsync(
-        ShuffullContext context, string? externalSongId, string fileHash, CancellationToken cancellationToken)
+        ShuffullContext context, string? externalSongId, string? fileHash, CancellationToken cancellationToken)
     {
         var hasExternalId = !string.IsNullOrEmpty(externalSongId);
+        var hasFileHash = !string.IsNullOrEmpty(fileHash);
         var merges = await context.SongMerges
             .AsNoTracking()
-            .Where(m => m.LoserFileHash == fileHash || (hasExternalId && m.LoserExternalSongId == externalSongId))
+            .Where(m => (hasFileHash && m.LoserFileHash == fileHash) || (hasExternalId && m.LoserExternalSongId == externalSongId))
             .OrderByDescending(m => m.MergedAt)
             .ToListAsync(cancellationToken);
 

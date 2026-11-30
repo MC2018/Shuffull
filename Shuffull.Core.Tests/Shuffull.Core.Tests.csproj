@@ -10,6 +10,8 @@
   <ItemGroup>
     <PackageReference Include="coverlet.collector" Version="6.0.2" />
     <PackageReference Include="FluentValidation" Version="11.9.2" />
+    <!-- The playback hub tests (Shuffull#6) connect a real SignalR client to the test server. -->
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" Version="8.0.28" />
     <PackageReference Include="Microsoft.AspNetCore.TestHost" Version="8.0.28" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="8.0.28" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
@@ -29,12 +31,11 @@
 
   <ItemGroup>
     <!-- Feature slices and the concrete ShuffullContext live in Shuffull.Core. The Api host project is also
-         referenced so its pure Tools (Hasher lives in Shared; JWT/serializer/import-metadata helpers in Api)
-         can be unit-tested directly, and its controllers run on an in-memory TestServer (Api/ApiTestHost).
-         The real Program host is never started. -->
+         referenced so its pure Tools (JWT, serializer and import-metadata helpers) can be unit-tested directly,
+         and its controllers run on an in-memory TestServer (Api/ApiTestHost). The real Program host is never
+         started. -->
     <ProjectReference Include="..\Shuffull.Core\Shuffull.Core.csproj" />
     <ProjectReference Include="..\Shuffull.Api\Shuffull.Api.csproj" />
-    <ProjectReference Include="..\Shuffull.Shared\Shuffull.Shared.csproj" />
   </ItemGroup>
 
 </Project>

@@ -17,6 +17,7 @@ using Shuffull.Core.Features.Songs.RetagSongs;
 using Shuffull.Core.Features.Songs.ApplySongTags;
 using Shuffull.Core.Features.Songs.GetPendingTagSongs;
 using Shuffull.Core.Features.Songs.GetLibrarySongs;
+using Shuffull.Core.Features.Songs.GetDeletedSongs;
 using Shuffull.Core.Features.Songs.HoldTagSongs;
 using Shuffull.Core.Features.Songs.RetagStaleSongs;
 using Shuffull.Core.Features.Songs.UpdateSong;
@@ -63,6 +64,16 @@ public class SongsController : ControllerBase
         => this.ToActionResult(await _mediator.Send(new GetSongsChangedQuery(afterDate, afterId), cancellationToken));
 
     /// <summary>
+    /// The caller's own deleted songs (from song tombstones), newest first, so a regretted delete can be looked up
+    /// (ShuffullApp#59). Send the previous page's <c>nextBefore</c> as <c>before</c>; it is null on the last page.
+    /// </summary>
+    [HttpGet("deleted")]
+    [Authorize]
+    public async Task<IActionResult> GetDeletedSongs([FromCurrentUser] User user, [FromQuery] string? before,
+        [FromQuery] int limit, CancellationToken cancellationToken)
+        => this.ToActionResult(await _mediator.Send(new GetDeletedSongsQuery(user.UserId, before, limit), cancellationToken));
+
+    /// <summary>
     /// Any signed-in user: the download size of every song in their library (their user songs), as
     /// <c>[{ songId, audioBytes, artBytes }]</c>, for the app's auto-download settings (Shuffull#150). Read from the
     /// files on each call. A song whose audio file is missing is left out; one without album art has
@@ -70,13 +81,8 @@ public class SongsController : ControllerBase
     /// </summary>
     [HttpGet("sizes")]
     [Authorize]
-    public async Task<IActionResult> GetSongSizes(CancellationToken cancellationToken)
+    public async Task<IActionResult> GetSongSizes([FromCurrentUser] User user, CancellationToken cancellationToken)
     {
-        if (HttpContext.Items["User"] is not User user)
-        {
-            return Unauthorized();
-        }
-
         return this.ToActionResult(await _mediator.Send(new GetSongSizesQuery(user.UserId), cancellationToken));
     }
 
@@ -110,13 +116,9 @@ public class SongsController : ControllerBase
     /// </summary>
     [HttpPost("keep")]
     [Authorize]
-    public async Task<IActionResult> KeepSongs([FromBody] KeepSongsRequest request, CancellationToken cancellationToken)
+    public async Task<IActionResult> KeepSongs([FromCurrentUser] User user, [FromBody] KeepSongsRequest request,
+        CancellationToken cancellationToken)
     {
-        if (HttpContext.Items["User"] is not User user)
-        {
-            return Unauthorized();
-        }
-
         return this.ToActionResult(await _mediator.Send(new KeepSongsCommand(user.UserId, request.SongIds ?? []), cancellationToken));
     }
 
@@ -128,13 +130,8 @@ public class SongsController : ControllerBase
     /// </summary>
     [HttpPost("merge")]
     [Authorize]
-    public async Task<IActionResult> MergeSongs([FromBody] MergeSongsRequest request, CancellationToken cancellationToken)
+    public async Task<IActionResult> MergeSongs([FromCurrentUser] User user, [FromBody] MergeSongsRequest request, CancellationToken cancellationToken)
     {
-        if (HttpContext.Items["User"] is not User user)
-        {
-            return Unauthorized();
-        }
-
         var command = new MergeSongsCommand(user.UserId, request.SurvivorSongId, request.LoserSongId);
         return this.ToActionResult(await _mediator.Send(command, cancellationToken));
     }

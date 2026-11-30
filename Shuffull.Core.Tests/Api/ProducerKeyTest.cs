@@ -9,13 +9,21 @@ using Shuffull.Api.Services;
 using Shuffull.Api.Services.FileStorage;
 using Shuffull.Api.Tools.Authorization;
 using Shuffull.Core.Alerts;
+using Shuffull.Core.Errors;
+using Shuffull.Core.Features.Replacements.GetSongReplacementQueue;
+using Shuffull.Core.Features.SongRequests.AckSongRequests;
+using Shuffull.Core.Features.SongRequests.GetSongRequestQueue;
 using Shuffull.Core.Features.Songs.ApplySongTags;
 using Shuffull.Core.Features.Songs.GetLibrarySongs;
 using Shuffull.Core.Features.Songs.GetPendingTagSongs;
 using Shuffull.Core.Features.Songs.HoldTagSongs;
+using Shuffull.Core.Features.Songs.UpdateSongLyrics;
+using Shuffull.Core.Features.YoutubeRatings.GetYoutubeRatingQueue;
+using Shuffull.Core.Models.Dtos;
 using Shuffull.Core.Persistence;
 using Shuffull.Core.Services.Alerts;
 using Shuffull.Core.Tests.Infrastructure;
+using Shuffull.Metadata.Contracts;
 
 namespace Shuffull.Core.Tests.Api;
 
@@ -57,6 +65,16 @@ public class ProducerKeyTest : IDisposable
             .ReturnsAsync(Result.Ok(new HoldTagSongsResponse(1)));
         mediator.Setup(m => m.Send(It.IsAny<ApplySongTagsCommand>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Result.Ok(new ApplySongTagsResponse("song-1", 1, "gpt-5.5")));
+        mediator.Setup(m => m.Send(It.IsAny<GetSongRequestQueueQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Ok<IReadOnlyList<PendingSongRequestDto>>([]));
+        mediator.Setup(m => m.Send(It.IsAny<AckSongRequestsCommand>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Ok(new SongRequestAckResponse([], [])));
+        mediator.Setup(m => m.Send(It.IsAny<GetYoutubeRatingQueueQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Ok<IReadOnlyList<YoutubeRatingDto>>([]));
+        mediator.Setup(m => m.Send(It.IsAny<GetSongReplacementQueueQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Ok<IReadOnlyList<SongReplacementDto>>([]));
+        mediator.Setup(m => m.Send(It.IsAny<UpdateSongLyricsCommand>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Error<UpdateSongLyricsResponse>(ResultErrors.NotFound("No song found for external id 'no-such-video'.")));
         services.AddSingleton(mediator.Object);
 
         services.AddScoped<ShuffullContext>(_ => _database.CreateContext());
@@ -105,6 +123,8 @@ public class ProducerKeyTest : IDisposable
             () => Json("""{"tags":{"mainGenres":["House"],"subGenres":[],"languages":["Instrumental"],"timePeriod":"2010s"},"tagModel":"gpt-5.5"}"""),
             HttpStatusCode.OK
         },
+        { "song request queue", HttpMethod.Get, "api/v1/song-requests?status=Pending", () => null, HttpStatusCode.OK },
+        { "song request ack", HttpMethod.Post, "api/v1/song-requests/ack", () => Json("[]"), HttpStatusCode.OK },
     };
 
     private static HttpRequestMessage Request(HttpMethod method, string path, HttpContent? content, string? key)
@@ -189,10 +209,13 @@ public class ProducerKeyTest : IDisposable
 
         await host.Client.SendAsync(Request(HttpMethod.Get, "api/v1/songs/pending-tags?limit=25", null, "wrong"));
         await host.Client.SendAsync(Request(HttpMethod.Get, "api/v1/youtube-ratings?status=0", null, "wrong"));
+        await host.Client.SendAsync(Request(HttpMethod.Get, "api/v1/song-requests?status=Pending", null, "wrong"));
         Assert.Empty(_signals.Successes);
 
         await host.Client.SendAsync(Request(HttpMethod.Get, "api/v1/songs/pending-tags?limit=25", null, Key));
         await host.Client.SendAsync(Request(HttpMethod.Get, "api/v1/youtube-ratings?status=0", null, Key));
-        Assert.Equal([ShuffullSignalRules.PendingTagsPoll, ShuffullSignalRules.YoutubeRatingsPoll], _signals.Successes);
+        await host.Client.SendAsync(Request(HttpMethod.Get, "api/v1/song-requests?status=Pending", null, Key));
+        Assert.Equal([ShuffullSignalRules.PendingTagsPoll, ShuffullSignalRules.YoutubeRatingsPoll, ShuffullSignalRules.SongRequestsPoll],
+            _signals.Successes);
     }
 }

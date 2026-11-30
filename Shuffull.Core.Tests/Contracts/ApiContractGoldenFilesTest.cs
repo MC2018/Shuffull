@@ -2,25 +2,38 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Nut.Results;
+using Shuffull.Api.Commands.Devices.CheckInDevice;
 using Shuffull.Api.Commands.GenreJams.SaveGenreJam;
 using Shuffull.Api.Commands.Listens.RecordListens;
+using Shuffull.Api.Commands.Playback.SendPlaybackCommand;
+using Shuffull.Api.Commands.Playback.TakeOverPlaybackSession;
+using Shuffull.Api.Commands.Playback.UpdatePlaybackSession;
+using Shuffull.Api.Commands.Replacements.FlagSongReplacement;
 using Shuffull.Api.Commands.SongDuplicateReports.ReportSongDuplicates;
 using Shuffull.Api.Commands.SongDuplicateReports.ResolveSongDuplicateReports;
-using Shuffull.Api.Commands.Songs.MergeSongs;
+using Shuffull.Api.Commands.SongRequests;
 using Shuffull.Api.Commands.Songs.HoldTagSongs;
 using Shuffull.Api.Commands.Songs.KeepSongs;
+using Shuffull.Api.Commands.Songs.MergeSongs;
 using Shuffull.Api.Commands.Songs.RetagSongs;
 using Shuffull.Api.Commands.Songs.UpdateSong;
 using Shuffull.Api.Commands.Songs.UpdateSongLyrics;
 using Shuffull.Api.Commands.Users.Credentials;
+using Shuffull.Api.Commands.YoutubeRatings.AckYoutubeRatings;
+using Shuffull.Api.Configuration;
 using Shuffull.Api.Controllers;
 using Shuffull.Api.Extensions;
+using Shuffull.Api.Services.SourceSearch;
+using Shuffull.Core.Features.Capabilities.GetCapabilities;
 using Shuffull.Core.Features.GenreJams.GetGenreJams;
 using Shuffull.Core.Features.GenreJams.SaveGenreJam;
 using Shuffull.Core.Features.Listens.GetListenStats;
 using Shuffull.Core.Features.Listens.GetRecap;
 using Shuffull.Core.Features.Listens.RecordListens;
+using Shuffull.Core.Features.Playback.GetPlaybackSessions;
 using Shuffull.Core.Features.Playlists.CreatePlaylist;
 using Shuffull.Core.Features.Playlists.GetPlaylists;
 using Shuffull.Core.Features.Playlists.GetUserPlaylists;
@@ -30,6 +43,7 @@ using Shuffull.Core.Features.SongDuplicateReports.ReportSongDuplicates;
 using Shuffull.Core.Features.SongDuplicateReports.ResolveSongDuplicateReports;
 using Shuffull.Core.Features.SongDuplicateReports.WithdrawSongDuplicateReport;
 using Shuffull.Core.Features.SongMerges.GetSongMerges;
+using Shuffull.Core.Features.Songs.GetDeletedSongs;
 using Shuffull.Core.Features.Songs.GetLibrarySongs;
 using Shuffull.Core.Features.Songs.GetPendingTagSongs;
 using Shuffull.Core.Features.Songs.GetSongList;
@@ -51,9 +65,8 @@ using Shuffull.Core.Tests.Infrastructure;
 using Shuffull.Metadata.Contracts;
 using Shuffull.Metadata.Enums;
 using Shuffull.Metadata.Models;
-using Shuffull.Shared.Enums;
 using JsonConvert = Newtonsoft.Json.JsonConvert;
-using RatingAckOutcomes = Shuffull.Api.Controllers.YoutubeRatingOutcomes;
+using RatingAckOutcomes = Shuffull.Core.Features.YoutubeRatings.YoutubeRatingOutcomes;
 using RetagOutcomes = Shuffull.Core.Features.Songs.RetagSongs.Outcomes;
 
 namespace Shuffull.Core.Tests.Contracts;
@@ -84,6 +97,10 @@ public class ApiContractGoldenFilesTest
 
     // What the app sends: a JS Date goes out with milliseconds only, so a request time can't carry V1's microseconds.
     private static readonly DateTime SentAt = new(2026, 10, 1, 12, 34, 56, 123, DateTimeKind.Utc);
+
+    // Playback timestamps are whole milliseconds (PlaybackRules.Now), so the app can echo one back from a JS Date and a
+    // takeover still matches it. A takeover stamps PositionAt, UpdatedAt and TakenOverAt with the same instant.
+    private static readonly DateTime PlayedAt = new(2026, 10, 2, 8, 0, 0, 125, DateTimeKind.Utc);
 
     private static SongDto FullSong(DateTime version) => new(
         SongId: "song-full",
@@ -125,6 +142,24 @@ public class ApiContractGoldenFilesTest
         new("playlist-audition", "user-1", "Audition 2026-10-01", CurrentSongId: null, PercentUntilReplayable: 0.5m, Version: V2,
             SongIds: [], IsExploratory: true),
     ];
+
+    private static readonly System.Text.Json.JsonElement ScopeJson =
+        JsonDocument.Parse("""{"kind":"playlist","playlistId":"playlist-full","tags":["Rock"]}""").RootElement.Clone();
+
+    private static readonly PlaybackSessionDto TakenOverSession = new(
+        DeviceId: "device-1",
+        SongId: "song-full",
+        PositionSeconds: 42.5,
+        PositionAt: PlayedAt,
+        IsPlaying: false,
+        EstimatedPositionSeconds: 42.5,
+        Scope: ScopeJson,
+        History: ["song-old", "song-sparse"],
+        QueuedNext: ["song-next"],
+        UpdatedAt: PlayedAt,
+        TakenOverBy: "device-2",
+        TakenOverAt: PlayedAt,
+        Command: new PlaybackCommandDto("cmd-1", "seek", SeekSeconds: 90, At: PlayedAt.AddSeconds(3)));
 
     private static readonly UserDto Curator = new("user-1", "listener", V1, IsCurator: true);
 
@@ -198,6 +233,9 @@ public class ApiContractGoldenFilesTest
         ["users-authenticate"] = new AuthSessionResponse(Curator, "token-abc", new DateTime(2026, 11, 30, 0, 0, 0, DateTimeKind.Utc)),
         // POST /api/v1/users/authenticate and POST /api/v1/users — a REQUEST body: both take the same credentials.
         ["users-authenticate-request"] = new CredentialsRequest("listener", "hash-abc"),
+        // POST /api/v1/users/me/password — a REQUEST body: the client hash of "username;password" for the current and
+        // the new password. The response is the users-authenticate session.
+        ["users-me-password-request"] = new ChangePasswordRequest("hash-abc", "hash-def"),
         // POST /api/v1/songs/keep. The app dead-letters anything whose outcome isn't "kept".
         ["songs-keep"] = new KeepSongsResponse(
         [
@@ -217,7 +255,7 @@ public class ApiContractGoldenFilesTest
         ["listens-request"] = new RecordListensRequest(
         [
             new ListenItem("listen-full", "song-full", V1, V1.AddSeconds(214), 201.5, 214.0, "finished", "playlist",
-                PlaylistId: "playlist-1", Platform: "android", UserId: "user-1"),
+                PlaylistId: "playlist-1", Platform: "android", UserId: "user-1", DeviceId: "device-1"),
             new ListenItem("listen-sparse", "song-sparse", V2, V2.AddSeconds(12), 12, null, "skipped", "genreJam"),
         ]),
         // POST /api/v1/listens. The app reads each outcome: "recorded" and "duplicate" are done, "rejected" is final.
@@ -227,6 +265,31 @@ public class ApiContractGoldenFilesTest
             new ListenResult("listen-sparse", ListenOutcomes.Duplicate),
             new ListenResult("listen-bad", ListenOutcomes.Rejected, "endedAt is before startedAt."),
         ]),
+        // PUT /api/v1/devices/{deviceId} — a REQUEST body: the app's check-in (Shuffull#132, ShuffullApp#58).
+        ["devices-checkin-request"] = new CheckInDeviceRequest("Pixel 8", "android"),
+        // PUT /api/v1/devices/{deviceId}. The caller's device row after the check-in.
+        ["devices-checkin"] = new UserDeviceDto("device-1", "Pixel 8", "android", CreatedAt: V1, LastSeenAt: V2),
+        // PUT /api/v1/playback/sessions/{deviceId} — a REQUEST body: a device's own playback state (Shuffull#6,
+        // ShuffullApp#194). `scope` is the app's own JSON object, stored and handed back as sent.
+        ["playback-session-request"] = new UpdatePlaybackSessionRequest("song-full", 42.5, IsPlaying: true,
+            Scope: ScopeJson, History: ["song-old", "song-sparse"], QueuedNext: ["song-next"],
+            // The takeover this device has acted on, echoed back to retire it.
+            SeenTakenOverAt: SentAt),
+        // PUT /api/v1/playback/sessions/{deviceId}, and the takeover, command and ack answers: the device's session.
+        // This one was taken over and has a seek waiting for its ack.
+        ["playback-session"] = TakenOverSession,
+        // GET /api/v1/playback/sessions. The caller's devices, most recently active first, with their sessions.
+        ["playback-sessions"] = new GetPlaybackSessionsResponse(PlayedAt.AddSeconds(4),
+        [
+            new PlaybackDeviceDto("device-1", "Pixel 8", "android", LastActiveAt: PlayedAt, Online: true, Session: TakenOverSession),
+            // Checked in, never played: no session.
+            new PlaybackDeviceDto("device-2", "Laptop", null, LastActiveAt: V1, Online: false, Session: null),
+        ]),
+        // POST /api/v1/playback/sessions/{deviceId}/takeover — a REQUEST body: the taking device, and the source's
+        // updatedAt as it read it (the takeover is refused with 409 if the row moved since).
+        ["playback-takeover-request"] = new TakeOverPlaybackSessionRequest("device-2", ExpectedUpdatedAt: SentAt),
+        // POST /api/v1/playback/sessions/{deviceId}/command — a REQUEST body: a remote command for that device.
+        ["playback-command-request"] = new SendPlaybackCommandRequest("cmd-1", "seek", SeekSeconds: 90),
         // GET /api/v1/listens/stats. Per-song stats and the "maybe drop this" flag (ShuffullApp#115).
         ["listens-stats"] = new GetListenStatsResponse(
             MaybeDropRule.Default,
@@ -379,7 +442,8 @@ public class ApiContractGoldenFilesTest
             OriginalReleaseYear: 1982,
             Exploratory: true,
             TagRevision: 3,
-            HookStartPercent: 37.5),
+            HookStartPercent: 37.5,
+            SongRequestId: "song-request-1"),
         // PUT /api/v1/song-lyrics — a REQUEST body: lyrics the funnel found after the song was exported.
         ["song-lyrics"] = new UpdateSongLyricsRequest("dQw4w9WgXcQ", "[00:01.00] First line", "First line", Instrumental: true, "lrclib"),
         // GET /api/v1/songs/library. The funnel mirrors the site's songs into its duplicate registry from this.
@@ -389,6 +453,14 @@ public class ApiContractGoldenFilesTest
                 new LibrarySong("song-sparse", null, "Untitled", [], "9e107d9d372bb6826bd81d3542a419d6", ".m4a"),
             ],
             NextAfterSongId: "song-sparse"),
+        // GET /api/v1/songs/deleted. The app's deleted-songs screen (ShuffullApp#59). The second row is a tombstone written
+        // before the names were recorded.
+        ["songs-deleted"] = new DeletedSongsPage(
+            [
+                new DeletedSong("song-full", "Everybody Wants You", "Billy Squier, Burnard", "dQw4w9WgXcQ", "Audition · week of Oct 20", V2),
+                new DeletedSong("song-sparse", "Untitled", null, null, null, V1),
+            ],
+            NextBefore: "639264548961234560_song-sparse"),
         // GET /api/v1/youtube-ratings. The funnel's like-parity queue.
         ["youtube-ratings"] = new List<YoutubeRatingDto>
         {
@@ -409,6 +481,61 @@ public class ApiContractGoldenFilesTest
         },
         // POST /api/v1/replacements — a REQUEST body: the app flags a song's audio. It never sends a note.
         ["replacements-request"] = new FlagReplacementRequest("song-full", Note: null),
+        // GET /api/v1/song-requests. The app's list of the user's requests: one waiting, one the library had.
+        ["song-requests"] = new List<SongRequestDto>
+        {
+            new("request-2", "9bZkp7q19f0", "Gangnam Style", [], DurationSeconds: null, ThumbnailUrl: null,
+                SongRequestStatus.Failed, "Video unavailable", SongId: null, "Requests · week of 2026-09-28", V2, V2),
+            new("request-1", "dQw4w9WgXcQ", "Everybody Wants You", ["Billy Squier"], 230, "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg",
+                SongRequestStatus.Completed, FailureReason: null, "song-full", "Requests · week of 2026-09-28", V1, V1),
+        },
+        // POST /api/v1/song-requests. The new (or re-queued, or instantly completed) request.
+        ["song-requests-create"] = new SongRequestDto("request-3", "9bZkp7q19f0", "Gangnam Style", ["PSY"], 252, null,
+            SongRequestStatus.Pending, FailureReason: null, SongId: null, "Requests · week of 2026-09-28", V1, V1),
+        // POST /api/v1/song-requests — a REQUEST body: the search result the user picked.
+        ["song-requests-create-request"] = new CreateSongRequestRequest("dQw4w9WgXcQ", "Everybody Wants You", ["Billy Squier"], 230,
+            "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg"),
+        // GET /api/v1/song-requests?status=Pending. The funnel's request queue (YoutubeFunnel#21).
+        ["song-requests-pending"] = new List<PendingSongRequestDto>
+        {
+            new("request-3", "user-1", "9bZkp7q19f0", "Gangnam Style", ["PSY"], 252, "https://i.ytimg.com/vi/9bZkp7q19f0/hqdefault.jpg",
+                "Requests · week of 2026-09-28"),
+            new("request-4", "user-1", "kJQP7kiw5Fk", "Untitled", [], null, null, "Requests · week of 2026-09-28"),
+        },
+        // POST /api/v1/song-requests/ack — a REQUEST body: the funnel's progress on each request.
+        ["song-requests-ack"] = new[]
+        {
+            new SongRequestAckDto("request-3", SongRequestAckStatus.Accepted),
+            new SongRequestAckDto("request-4", SongRequestAckStatus.Failed, "Video unavailable"),
+        },
+        // POST /api/v1/song-requests/ack. Which acks moved their request.
+        ["song-requests-ack-response"] = new SongRequestAckResponse(["request-3"], ["request-4"]),
+        // GET /api/v1/song-requests/search. The app's search: one the user has, one the library has but the user
+        // doesn't, one the user already asked for, and a sparse one (the source often has no album or duration).
+        ["song-requests-search"] = new List<SongRequestSearchResultDto>
+        {
+            new("dQw4w9WgXcQ", "Everybody Wants You", ["Billy Squier"], "Emotions in Motion", 230,
+                "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg", IsExplicit: false, InLibrary: true, AlreadyRequested: false,
+                SongId: "song-1", InUserLibrary: true),
+            new("fJ9rUzIMcZQ", "Bohemian Rhapsody", ["Queen"], "A Night at the Opera", 354, ThumbnailUrl: null, IsExplicit: false,
+                InLibrary: true, AlreadyRequested: false, SongId: "song-2", InUserLibrary: false),
+            new("9bZkp7q19f0", "Gangnam Style", ["PSY"], Album: null, 252, ThumbnailUrl: null, IsExplicit: true,
+                InLibrary: false, AlreadyRequested: true, SongId: null, InUserLibrary: false),
+            new("kJQP7kiw5Fk", "Untitled", [], Album: null, DurationSeconds: null, ThumbnailUrl: null, IsExplicit: false,
+                InLibrary: false, AlreadyRequested: false, SongId: null, InUserLibrary: false),
+        },
+        // GET /api/v1/capabilities. The optional features this server has set up.
+        ["capabilities"] = new CapabilitiesResponse(SongRequests: true),
+        // GET /api/source-search on the funnel's web-api — what the funnel ANSWERS the API's search relay with
+        // (YoutubeFunnel#21). The API reads it, so it is bound like a request body below.
+        ["source-search"] = new List<SourceSearchResultDto>
+        {
+            new("dQw4w9WgXcQ", "Everybody Wants You", ["Billy Squier"], "Emotions in Motion", 230,
+                "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg", IsExplicit: false),
+            new("kJQP7kiw5Fk", "Untitled", [], Album: null, DurationSeconds: null, ThumbnailUrl: null, IsExplicit: false),
+        },
+        // GET /api/source-search on the funnel's web-api — the request the API SENDS it, captured from the real client.
+        ["source-search-request"] = CaptureSourceSearchRequest(),
         // GET /api/v1/genre-jams — the app replaces its saved jams with this on each sync (ShuffullApp#214).
         ["genre-jams"] = new GetGenreJamsResponse([GenreJam, GenreJam with { GenreJamId = "jam-any", Name = "Anything", Whitelists = GenreJamFilters.Empty, Blacklists = GenreJamFilters.Empty, HeavinessMin = null, HeavinessMax = null, Version = V2 }]),
         // PUT /api/v1/genre-jams/{id}
@@ -464,7 +591,43 @@ public class ApiContractGoldenFilesTest
     };
 
     /// <summary>
-    /// The request bodies among <see cref="Cases"/>. The funnel writes its bodies with no naming policy, so their keys
+    /// The request <see cref="SourceSearchClient"/> sends the funnel for a search, as a golden file has to hold it: the
+    /// funnel's tests (YoutubeFunnel#21) replay it against their endpoint. Only the key header is kept; its value
+    /// here is a placeholder.
+    /// </summary>
+    private static OutboundRequest CaptureSourceSearchRequest()
+    {
+        var capture = new CapturingHandler();
+        var config = new SongRequestsConfiguration { BaseUrl = "http://youtubefunnel.web-api:8080", Key = "search-key" };
+        using var httpClient = new HttpClient(capture) { BaseAddress = config.BaseUri };
+        var client = new SourceSearchClient(httpClient, config, NullLogger<SourceSearchClient>.Instance);
+        var searched = client.SearchAsync("Everybody Wants You", 10, CancellationToken.None).GetAwaiter().GetResult();
+        if (searched.IsError)
+        {
+            throw searched.GetError();
+        }
+
+        var sent = capture.Sent!;
+        return new OutboundRequest(sent.Method.Method, sent.RequestUri!.PathAndQuery,
+            new Dictionary<string, string> { [SourceSearchClient.KeyHeader] = sent.Headers.GetValues(SourceSearchClient.KeyHeader).Single() });
+    }
+
+    /// <summary>An outbound request with no body, as the golden file records it.</summary>
+    private sealed record OutboundRequest(string Method, string PathAndQuery, Dictionary<string, string> Headers);
+
+    private sealed class CapturingHandler : HttpMessageHandler
+    {
+        public HttpRequestMessage? Sent { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Sent = request;
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent("[]") });
+        }
+    }
+
+    /// <summary>
+    /// The request bodies among <see cref="Cases"/>, plus the one answer the API reads (source-search). The funnel writes its bodies with no naming policy, so their keys
     /// arrive PascalCase or mixed (songs-tags wraps PascalCase tags in a camelCase object, song-lyrics is all
     /// camelCase), and rely on the API binding case-insensitively. The app's arrive camelCase.
     /// </summary>
@@ -472,18 +635,33 @@ public class ApiContractGoldenFilesTest
     [
         // The funnel's.
         "songs-tags", "youtube-ratings-ack", "songs-pending-tags-holds", "song-imports-details", "song-lyrics",
+        "song-requests-ack", "source-search",
         // The app's.
-        "listens-request", "users-authenticate-request", "songs-list-request", "playlists-list-request", "user-songs-create",
-        "user-songs-last-played", "user-songs-like", "songs-update", "songs-keep-request", "songs-retag-request",
-        "replacements-request", "genre-jams-save-request", "song-duplicate-reports-request", "song-duplicate-reports-resolve-request",
+        "listens-request", "users-authenticate-request", "users-me-password-request", "songs-list-request",
+        "playlists-list-request", "user-songs-create", "user-songs-last-played", "user-songs-like", "songs-update",
+        "songs-keep-request", "songs-retag-request", "replacements-request", "song-requests-create-request",
+        "devices-checkin-request", "playback-session-request", "playback-takeover-request", "playback-command-request",
+        "genre-jams-save-request", "song-duplicate-reports-request", "song-duplicate-reports-resolve-request",
         "songs-merge-request",
     ];
+
+    /// <summary>
+    /// Requests whose PascalCase spelling isn't tested: the app (the only sender) writes camelCase, and they carry an
+    /// opaque JSON object (the playback scope) that the API stores as sent, so renaming its keys changes the value.
+    /// </summary>
+    private static readonly HashSet<string> CamelCaseOnly = ["playback-session-request"];
 
     /// <summary>
     /// Requests the API reads with Newtonsoft rather than MVC's System.Text.Json binder: SongImportsController takes
     /// the import <c>details</c> as a form string and deserializes it itself, with Newtonsoft's defaults.
     /// </summary>
     private static readonly HashSet<string> NewtonsoftBound = ["song-imports-details"];
+
+    /// <summary>Answers the API reads with an HTTP client's own options rather than MVC's binder.</summary>
+    private static readonly Dictionary<string, JsonSerializerOptions> ClientBound = new()
+    {
+        ["source-search"] = SourceSearchClient.JsonOptions,
+    };
 
     public static TheoryData<string> CaseNames => new(Cases.Keys);
 
@@ -498,7 +676,7 @@ public class ApiContractGoldenFilesTest
 
                 // A body with no keys (a bare id array, the like status) has no PascalCase spelling to test.
                 var body = JsonSerializer.SerializeToNode(Cases[name], Cases[name].GetType(), ApiJsonOptions());
-                if (!JsonNode.DeepEquals(body, PascalCaseNames(body)))
+                if (!CamelCaseOnly.Contains(name) && !JsonNode.DeepEquals(body, PascalCaseNames(body)))
                 {
                     data.Add(name, true);
                 }
@@ -541,7 +719,7 @@ public class ApiContractGoldenFilesTest
         var type = Cases[name].GetType();
         var bound = NewtonsoftBound.Contains(name)
             ? JsonConvert.DeserializeObject(sent.ToJsonString(), type)
-            : JsonSerializer.Deserialize(sent.ToJsonString(), type, ApiJsonOptions());
+            : JsonSerializer.Deserialize(sent.ToJsonString(), type, ClientBound.GetValueOrDefault(name) ?? ApiJsonOptions());
         var roundTripped = JsonNode.Parse(JsonSerializer.Serialize(bound, type, ApiJsonOptions()));
 
         Assert.True(JsonNode.DeepEquals(golden, roundTripped), $"The API bound {sent.ToJsonString()} as {roundTripped}");
@@ -568,7 +746,7 @@ public class ApiContractGoldenFilesTest
     /// The options MVC serializes action results and binds request bodies with, from the same <see cref="MvcRegistration"/> Program.cs calls.
     /// Today those are the framework defaults (camelCase, enums as ints, nulls written).
     /// </summary>
-    private static JsonSerializerOptions ApiJsonOptions()
+    internal static JsonSerializerOptions ApiJsonOptions()
     {
         var services = new ServiceCollection();
         services.AddShuffullControllers();

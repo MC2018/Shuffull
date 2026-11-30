@@ -1,6 +1,6 @@
 using Newtonsoft.Json;
 using Nut.Results;
-using Shuffull.Shared.Tools;
+using Shuffull.Core.Tools;
 using Shuffull.Api.Configuration;
 using Shuffull.Api.Services.FileStorage;
 using Shuffull.Api.Tools.SongParsing;
@@ -111,6 +111,7 @@ public class SongImportIntakeService
                 MarkAsLiked = details.MarkAsLiked,
                 TargetPlaylistName = details.TargetPlaylistName,
                 ReplacesSongId = details.ReplacesSongId,
+                SongRequestId = string.IsNullOrWhiteSpace(details.SongRequestId) ? null : details.SongRequestId,
                 LastUpdatedAt = DateTime.UtcNow,
             };
 

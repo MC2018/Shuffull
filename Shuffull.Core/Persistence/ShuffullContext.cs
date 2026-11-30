@@ -1,9 +1,10 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+using Shuffull.Core.Features.SongRequests;
 using Shuffull.Core.Models.Database;
 using Shuffull.Core.Models.Dtos;
-using Shuffull.Shared.Enums;
+using Shuffull.Core.Models.Enums;
 
 namespace Shuffull.Core.Persistence;
 
@@ -24,6 +25,7 @@ public class ShuffullContext : DbContext
     public DbSet<SongReplacement> SongReplacements { get; set; }
     public DbSet<SongTombstone> SongTombstones { get; set; }
     public DbSet<YoutubeRatingRequest> YoutubeRatingRequests { get; set; }
+    public DbSet<SongRequest> SongRequests { get; set; }
     public DbSet<Tag> Tags { get; set; }
     public DbSet<GenreRelation> GenreRelations { get; set; }
     public DbSet<Genre> Genres { get; set; }
@@ -34,6 +36,8 @@ public class ShuffullContext : DbContext
     public DbSet<HealthSignal> HealthSignals { get; set; }
     public DbSet<AlertState> AlertStates { get; set; }
     public DbSet<Listen> Listens { get; set; }
+    public DbSet<UserDevice> UserDevices { get; set; }
+    public DbSet<PlaybackSession> PlaybackSessions { get; set; }
     public DbSet<GenreJam> GenreJams { get; set; }
     public DbSet<SongDuplicateReport> SongDuplicateReports { get; set; }
     public DbSet<SongDuplicateReportAlias> SongDuplicateReportAliases { get; set; }
@@ -49,6 +53,24 @@ public class ShuffullContext : DbContext
         modelBuilder.Entity<UserSong>()
             .HasKey(us => new { us.UserId, us.SongId });
 
+        modelBuilder.Entity<SongArtist>()
+            .HasKey(sa => new { sa.SongId, sa.ArtistId });
+
+        // Per user, so the same install signed into two accounts is two devices (Shuffull#132).
+        modelBuilder.Entity<UserDevice>()
+            .HasKey(d => new { d.UserId, d.DeviceId });
+
+        // One live row per device, sharing the device's key (Shuffull#6). Deleting the device deletes its session; the
+        // session prune never deletes the device.
+        modelBuilder.Entity<PlaybackSession>(session =>
+        {
+            session.HasKey(s => new { s.UserId, s.DeviceId });
+            session.HasOne(s => s.Device)
+                .WithOne()
+                .HasForeignKey<PlaybackSession>(s => new { s.UserId, s.DeviceId })
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
         modelBuilder.Entity<GenreRelation>()
             .HasOne(gr => gr.MainGenre)
             .WithMany(gr => gr.GenreRelationsAsMain)
@@ -60,6 +82,22 @@ public class ShuffullContext : DbContext
             .WithMany(gr => gr.GenreRelationsAsSub)
             .HasForeignKey(gr => gr.SubGenreId)
             .OnDelete(DeleteBehavior.Restrict);
+
+        // One open request per user and song (Shuffull#57). Filtered, so finished and cancelled rows stay as history
+        // and the song can be asked for again. Plain SQL that Postgres and SQLite (the tests) both accept.
+        modelBuilder.Entity<SongRequest>()
+            .HasIndex(r => new { r.UserId, r.ExternalSongId })
+            .IsUnique()
+            .HasFilter($"\"Status\" IN ({string.Join(", ", SongRequestRules.Open.Select(s => (int)s))})")
+            .HasDatabaseName("IX_SongRequests_UserId_ExternalSongId_Open");
+
+        // One weekly requests playlist per user and week, so the instant path and an import can't both create it
+        // (see SongRequestRules.PlaylistNamePrefix). Filtered to those names only: other playlists may share a name.
+        modelBuilder.Entity<Playlist>()
+            .HasIndex(p => new { p.UserId, p.Name })
+            .IsUnique()
+            .HasFilter($"\"Name\" LIKE '{SongRequestRules.PlaylistNamePrefix}%'")
+            .HasDatabaseName("IX_Playlists_UserId_Name_SongRequests");
 
         modelBuilder.Entity<Tag>()
             .HasDiscriminator<TagType>("Type")

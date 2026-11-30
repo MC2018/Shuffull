@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.EntityFrameworkCore;
 using Nut.Results;
 using Shuffull.Api.Services;
@@ -71,6 +72,8 @@ public class SongImportServiceImportToDbTest : IDisposable
             playlistId,
             playlistName,
             likeStatus,
+            songRequestId: null,
+            NullLogger.Instance,
             CancellationToken.None);
 
     [Fact]
@@ -131,6 +134,24 @@ public class SongImportServiceImportToDbTest : IDisposable
             .AnyAsync(sa => sa.SongId == song.SongId && sa.ArtistId == "existing-artist"));
         Assert.True(await _database.Context.SongTags.AsNoTracking()
             .AnyAsync(st => st.SongId == song.SongId && st.TagId == "existing-tag"));
+    }
+
+    [Fact]
+    public async Task ImportToDbCoreAsync_ArtistListedTwice_LinksItOnce()
+    {
+        // (SongId, ArtistId) is the join's key: a repeated credit must collapse, not fail the import.
+        var user = await SeedUserAsync();
+        var existingArtist = new Artist { ArtistId = "existing-artist", Name = "Known" };
+        await _database.Context.Artists.AddAsync(existingArtist);
+        await _database.Context.SaveChangesAsync();
+
+        var song = NewSong();
+
+        var result = await ImportAsync(song, user.UserId,
+            existingArtists: new List<Artist> { existingArtist, existingArtist });
+
+        Assert.True(result.IsOk, result.IsError ? result.GetError().Message : null);
+        Assert.Equal(1, await _database.Context.SongArtists.AsNoTracking().CountAsync(sa => sa.SongId == song.SongId));
     }
 
     [Fact]
