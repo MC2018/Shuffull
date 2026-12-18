@@ -43,7 +43,8 @@ public class GenreJamsController : ControllerBase
     public async Task<IActionResult> Save([FromCurrentUser] User user, string genreJamId, [FromBody] SaveGenreJamRequest request, CancellationToken cancellationToken)
     {
         var command = new SaveGenreJamCommand(
-            user.UserId, genreJamId, request.Name ?? "", request.Whitelists, request.Blacklists, request.HeavinessMin, request.HeavinessMax);
+            user.UserId, genreJamId, request.Name ?? "", request.Whitelists, request.Blacklists, request.HeavinessMin, request.HeavinessMax,
+            request.LanguagesOnly ?? false);
         return this.ToActionResult(await _mediator.Send(command, cancellationToken));
     }
 

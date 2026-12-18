@@ -187,6 +187,7 @@ public class ApiContractGoldenFilesTest
         new GenreJamFilters(ArtistIds: [], PlaylistIds: [], GenreIds: ["tag-ballad"], TimePeriodIds: [], LanguageIds: [], MoodIds: ["tag-calm"], ThemeIds: []),
         HeavinessMin: 6,
         HeavinessMax: 10,
+        LanguagesOnly: true,
         Version: V1);
 
     /// <summary>File name (without .json) → the value the endpoint returns (or, for a request, accepts).</summary>
@@ -555,12 +556,12 @@ public class ApiContractGoldenFilesTest
         // GET /api/source-search on the funnel's web-api — the request the API SENDS it, captured from the real client.
         ["source-search-request"] = CaptureSourceSearchRequest(),
         // GET /api/v1/genre-jams — the app replaces its saved jams with this on each sync (ShuffullApp#214).
-        ["genre-jams"] = new GetGenreJamsResponse([GenreJam, GenreJam with { GenreJamId = "jam-any", Name = "Anything", Whitelists = GenreJamFilters.Empty, Blacklists = GenreJamFilters.Empty, HeavinessMin = null, HeavinessMax = null, Version = V2 }]),
+        ["genre-jams"] = new GetGenreJamsResponse([GenreJam, GenreJam with { GenreJamId = "jam-any", Name = "Anything", Whitelists = GenreJamFilters.Empty, Blacklists = GenreJamFilters.Empty, HeavinessMin = null, HeavinessMax = null, LanguagesOnly = false, Version = V2 }]),
         // PUT /api/v1/genre-jams/{id}
         ["genre-jams-save"] = new SaveGenreJamResponse(GenreJam),
         // PUT /api/v1/genre-jams/{id} — a REQUEST body: the whole jam, from the app's outbox.
         ["genre-jams-save-request"] = new SaveGenreJamRequest(
-            "Loud", GenreJam.Whitelists, GenreJam.Blacklists, HeavinessMin: 6, HeavinessMax: 10),
+            "Loud", GenreJam.Whitelists, GenreJam.Blacklists, HeavinessMin: 6, HeavinessMax: 10, LanguagesOnly: true),
         // POST /api/v1/song-duplicate-reports — one outcome per item (ShuffullApp#219). "updated" carries the earlier
         // report on that pair; the id the app sent stays an alias of it, so a withdraw by either id works.
         ["song-duplicate-reports"] = new ReportSongDuplicatesResponse(

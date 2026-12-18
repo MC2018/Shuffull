@@ -195,6 +195,29 @@ public class PlayQueueAndStreamTest : IDisposable
     }
 
     [Fact]
+    public async Task AnOnlyTheseLanguagesJam_NeverPlaysASongThatIsAlsoInAnotherLanguage()
+    {
+        // Shuffull#160: the speaker follows the jam's "Only these" switch, as the app does.
+        var context = _database.Context;
+        context.Tags.AddRange(new Language { TagId = "en", Name = "English" }, new Language { TagId = "ja", Name = "Japanese" });
+        foreach (var (songId, tagId) in new[] { ("liked", "en"), ("fresh", "en"), ("plain", "en"), ("plain", "ja") })
+        {
+            context.SongTags.Add(new SongTag { SongTagId = $"{songId}-{tagId}", SongId = songId, TagId = tagId });
+        }
+        context.GenreJams.Add(new GenreJam
+        {
+            GenreJamId = "english-only", UserId = "alice", Name = "English only", Version = T0, LanguagesOnly = true,
+            Whitelists = GenreJamFilters.Empty with { LanguageIds = ["en"] }, Blacklists = GenreJamFilters.Empty,
+        });
+        context.SaveChanges();
+        await using var host = await StartAsync(_alice);
+
+        var played = await PlayAsync(host, "jam:english-only", 6);
+
+        Assert.Equal(["fresh", "liked"], played.Distinct().Order());
+    }
+
+    [Fact]
     public async Task TheLibraryQueue_IsRandom_AvoidsTheSongPlayingNow_AndNeverPlaysADislike()
     {
         await using var host = await StartAsync(_alice);

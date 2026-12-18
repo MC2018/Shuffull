@@ -12,4 +12,5 @@ public record SaveGenreJamCommand(
     GenreJamFilters? Whitelists,
     GenreJamFilters? Blacklists,
     int? HeavinessMin,
-    int? HeavinessMax) : IRequest<Result<SaveGenreJamResponse>>;
+    int? HeavinessMax,
+    bool LanguagesOnly = false) : IRequest<Result<SaveGenreJamResponse>>;

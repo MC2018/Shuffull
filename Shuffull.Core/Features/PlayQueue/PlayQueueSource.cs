@@ -74,7 +74,8 @@ public sealed record PlayQueueSource(string Source, string? Name, ShuffleScope? 
                     WithServerArtistIds(whitelists, byAppId),
                     WithServerArtistIds(blacklists, byAppId),
                     jam.HeavinessMin,
-                    jam.HeavinessMax);
+                    jam.HeavinessMax,
+                    jam.LanguagesOnly);
                 return Result.Ok(new PlayQueueSource(source, jam.Name, scope.HasAnyFilter ? scope : null, null));
 
             case "song":

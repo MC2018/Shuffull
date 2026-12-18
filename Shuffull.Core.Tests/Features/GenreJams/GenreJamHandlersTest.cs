@@ -35,8 +35,8 @@ public class GenreJamHandlersTest : IDisposable
     }
 
     private static SaveGenreJamCommand Save(string userId, string id, string name = "Loud", GenreJamFilters? whitelists = null,
-        GenreJamFilters? blacklists = null, int? min = null, int? max = null)
-        => new(userId, id, name, whitelists, blacklists, min, max);
+        GenreJamFilters? blacklists = null, int? min = null, int? max = null, bool languagesOnly = false)
+        => new(userId, id, name, whitelists, blacklists, min, max, languagesOnly);
 
     private async Task<Result<SaveGenreJamResponse>> RunAsync(SaveGenreJamCommand command)
     {
@@ -95,6 +95,23 @@ public class GenreJamHandlersTest : IDisposable
         Assert.Equal(["rock"], saved.Blacklists.GenreIds!);
         Assert.Null(saved.HeavinessMin);
         Assert.Null(saved.HeavinessMax);
+    }
+
+    [Fact]
+    public async Task Save_LanguagesOnly_IsStoredAndAResaveWithoutItClearsIt()
+    {
+        var me = await SeedUserAsync();
+        var english = new GenreJamFilters(LanguageIds: ["english", "instrumental"]);
+
+        var result = await RunAsync(Save(me.UserId, "jam-1", "Family", english, languagesOnly: true));
+
+        Assert.True(result.IsOk);
+        Assert.True(result.Get().GenreJam.LanguagesOnly);
+        Assert.True(Assert.Single(await ListAsync(me.UserId)).LanguagesOnly);
+
+        // A save replaces the whole jam, so one that leaves the flag out (an app build from before it) turns it off.
+        Assert.True((await RunAsync(Save(me.UserId, "jam-1", "Family", english))).IsOk);
+        Assert.False(Assert.Single(await ListAsync(me.UserId)).LanguagesOnly);
     }
 
     [Fact]

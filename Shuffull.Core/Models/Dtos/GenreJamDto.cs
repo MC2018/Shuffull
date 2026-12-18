@@ -10,6 +10,7 @@ public record GenreJamDto(
     GenreJamFilters Blacklists,
     int? HeavinessMin,
     int? HeavinessMax,
+    bool LanguagesOnly,
     DateTime Version)
 {
     public static GenreJamDto Create(GenreJam jam) => new(
@@ -19,5 +20,6 @@ public record GenreJamDto(
         jam.Blacklists.Normalized(),
         jam.HeavinessMin,
         jam.HeavinessMax,
+        jam.LanguagesOnly,
         jam.Version);
 }

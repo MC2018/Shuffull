@@ -10,13 +10,18 @@ namespace Shuffull.Core.Features.PlayQueue;
 /// <summary>
 /// What a scoped shuffle draws from: the app's <c>SongFilters</c> as a playlist's Play button or a Genre Jam sets
 /// them. <see cref="Whitelists"/> artist ids are the server's, not the app's (see <see cref="AppArtistIds"/>).
+/// <see cref="LanguagesOnly"/> is the jam's flag of that name: the whitelisted languages are the only ones a song may have.
 /// </summary>
-public record ShuffleScope(GenreJamFilters Whitelists, GenreJamFilters Blacklists, int? HeavinessMin, int? HeavinessMax)
+public record ShuffleScope(GenreJamFilters Whitelists, GenreJamFilters Blacklists, int? HeavinessMin, int? HeavinessMax,
+    bool LanguagesOnly = false)
 {
     public static ShuffleScope Playlist(string playlistId) =>
         new(GenreJamFilters.Empty with { PlaylistIds = [playlistId] }, GenreJamFilters.Empty, null, null);
 
-    /// <summary>The app's <c>hasAnyFilter()</c> with local-only always off: a scope with none plays the library.</summary>
+    /// <summary>
+    /// The app's <c>hasAnyFilter()</c> with local-only always off: a scope with none plays the library.
+    /// <see cref="LanguagesOnly"/> isn't counted: it only narrows a language whitelist, which already counts.
+    /// </summary>
     public bool HasAnyFilter => AnySet(Whitelists) || AnySet(Blacklists) || HeavinessMin != null || HeavinessMax != null;
 
     internal static bool AnySet(GenreJamFilters filters) => filters.AllLists().Any(list => list.Count > 0);
@@ -81,6 +86,15 @@ public static class ShufflePool
                 {
                     rows = rows.Where(r => r.Song.SongTags.Any(st => tags.Contains(st.TagId)));
                 }
+            }
+
+            // "Only these languages" (Shuffull#160): on top of having one of them, the song has no other language tag.
+            // Checked against every language tag, not a list of excluded ones, so a language first tagged after the jam
+            // was saved stays out too.
+            var languages = white.LanguageIds!;
+            if (scope.LanguagesOnly && languages.Count > 0)
+            {
+                rows = rows.Where(r => !r.Song.SongTags.Any(st => st.Tag.Type == TagType.Language && !languages.Contains(st.TagId)));
             }
         }
 

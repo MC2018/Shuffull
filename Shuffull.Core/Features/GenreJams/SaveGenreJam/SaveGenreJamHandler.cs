@@ -44,6 +44,7 @@ public class SaveGenreJamHandler(ShuffullContext context) : IRequestHandler<Save
             jam.Blacklists = (request.Blacklists ?? GenreJamFilters.Empty).Normalized();
             jam.HeavinessMin = request.HeavinessMin;
             jam.HeavinessMax = request.HeavinessMax;
+            jam.LanguagesOnly = request.LanguagesOnly;
             jam.Version = DateTime.UtcNow;
 
             await context.SaveChangesAsync(cancellationToken);
