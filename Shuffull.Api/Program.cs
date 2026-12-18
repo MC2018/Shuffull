@@ -105,6 +105,7 @@ builder.Services.AddSingleton<Shuffull.Api.Services.OAuth.OAuthCodeStore>();
 builder.Services.AddScoped<Shuffull.Api.Services.OAuth.OAuthTokenService>();
 builder.Services.AddSingleton<StreamLinks>();
 builder.Services.AddSingleton<IStreamLinks>(sp => sp.GetRequiredService<StreamLinks>());
+builder.Services.AddSingleton<IShuffleRandom, SystemShuffleRandom>();
 
 // --- Song request search -----------------------------------------------------------------------
 // Relays the app's song search to the producer (Shuffull#58). Off, with no outbound call, until

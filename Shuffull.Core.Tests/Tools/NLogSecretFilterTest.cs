@@ -43,7 +43,7 @@ public class NLogSecretFilterTest
     }
 
     [Theory]
-    [InlineData("Request finished HTTP/1.1 GET http://shuffull-api:7117/api/v1/play-queue/item?seed=7&position=0 - 200")]
+    [InlineData("Request finished HTTP/1.1 GET http://shuffull-api:7117/api/v1/play-queue/previous?source=library&songId=s1 - 200")]
     [InlineData("Executing RedirectResult, redirecting to https://example.test/cb?error=access_denied&state=xyz.")]
     [InlineData("Response status code 404 for song-1")]
     public void OrdinaryLines_AreKept(string message)

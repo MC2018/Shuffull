@@ -1,9 +1,6 @@
 {
-  "playlistId": "playlist-full",
+  "source": "jam:jam-full",
   "sourceName": "Classic Christmas Jam",
-  "seed": 1734567890,
-  "position": 3,
-  "count": 42,
   "songId": "song-full",
   "name": "Everybody Wants You",
   "artists": [

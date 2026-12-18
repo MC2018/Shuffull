@@ -11,6 +11,7 @@ using Shuffull.Api.Commands.Listens.RecordListens;
 using Shuffull.Api.Commands.Playback.SendPlaybackCommand;
 using Shuffull.Api.Commands.Playback.TakeOverPlaybackSession;
 using Shuffull.Api.Commands.Playback.UpdatePlaybackSession;
+using Shuffull.Api.Commands.PlayQueue.PickNextSong;
 using Shuffull.Api.Commands.Replacements.FlagSongReplacement;
 using Shuffull.Api.Commands.SongDuplicateReports.ReportSongDuplicates;
 using Shuffull.Api.Commands.SongDuplicateReports.ResolveSongDuplicateReports;
@@ -34,7 +35,8 @@ using Shuffull.Core.Features.Listens.GetListenStats;
 using Shuffull.Core.Features.Listens.GetRecap;
 using Shuffull.Core.Features.Listens.RecordListens;
 using Shuffull.Core.Features.Playback.GetPlaybackSessions;
-using Shuffull.Core.Features.PlayQueue.GetPlayQueueItem;
+using Shuffull.Core.Features.PlayQueue;
+using Shuffull.Core.Features.PlayQueue.DescribePlayQueueSource;
 using Shuffull.Core.Features.Playlists.CreatePlaylist;
 using Shuffull.Core.Features.Playlists.GetPlaylists;
 using Shuffull.Core.Features.Playlists.GetUserPlaylists;
@@ -300,19 +302,21 @@ public class ApiContractGoldenFilesTest
                 new SongListenStats("song-sparse", Plays: 1, Skips: 0, AverageSecondsListened: 12, CompletionPercent: null,
                     LastPlayed: V2, RecentQuickSkips: 0, MaybeDrop: false),
             ]),
-        // GET /api/v1/play-queue/item. One song of the Alexa skill's stateless shuffle (Shuffull#157).
+        // POST /api/v1/play-queue/next, GET .../previous and GET .../songs/{songId}. One song of the Alexa skill's
+        // queue, picked by the app's shuffle rules (Shuffull#157).
         ["play-queue-item"] = new PlayQueueItem(
-            PlaylistId: "playlist-full",
+            Source: "jam:jam-full",
             SourceName: "Classic Christmas Jam",
-            Seed: 1734567890,
-            Position: 3,
-            Count: 42,
             SongId: "song-full",
             Name: "Everybody Wants You",
             Artists: ["Billy Squier"],
             AlbumArtUrl: "https://shuffull-api.clausius.app/albumart/hash-full.jpg",
             StreamUrl: "https://shuffull-api.clausius.app/api/v1/stream/song-full?exp=1766145600&sig=c2lnbmF0dXJl",
             StreamExpiresAt: V2),
+        ["play-queue-next-request"] = new NextSongRequest("jam:jam-full", AfterSongId: "song-sparse"),
+        // GET /api/v1/play-queue/source?source=: a check before playback that counts no play. Art only for a song.
+        ["play-queue-source"] = new PlayQueueSourceInfo("song:song-full", "Everybody Wants You",
+            "https://shuffull-api.clausius.app/albumart/hash-full.jpg"),
         // GET /api/v1/recap/{year}. The yearly recap (ShuffullApp#116): months and the heatmap are in the asked zone.
         ["recap"] = new GetRecapResponse(
             Year: 2026,

@@ -1,29 +1,60 @@
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
+using Shuffull.Api.Commands.PlayQueue.PickNextSong;
 using Shuffull.Api.Extensions;
 using Shuffull.Api.Tools.Authorization;
-using Shuffull.Core.Features.PlayQueue.GetPlayQueueItem;
+using Shuffull.Core.Features.PlayQueue.DescribePlayQueueSource;
+using Shuffull.Core.Features.PlayQueue.GetPlayQueueSong;
+using Shuffull.Core.Features.PlayQueue.GetPreviousSong;
+using Shuffull.Core.Features.PlayQueue.PickNextSong;
 using Shuffull.Core.Models.Database;
 
 namespace Shuffull.Api.Controllers;
 
 /// <summary>
-/// A stateless shuffled queue for players that can't sync the library, today the Alexa skill (Shuffull#157). The
-/// caller keeps (playlist, seed, position) and asks for one item at a time.
+/// A shuffled queue for players that can't sync the library, today the Alexa skill (Shuffull#157). The server picks
+/// each song by the app's own shuffle rules, so the caller keeps only the source and the song playing now. A source is
+/// <c>library</c>, <c>playlist:&lt;id&gt;</c>, <c>jam:&lt;id&gt;</c> (a Genre Jam) or <c>song:&lt;id&gt;</c>.
+///
+/// <para>Everything lives under <c>/api/v1/play-queue</c> because that is all a play-scoped token may call
+/// (<c>JwtMiddleware</c>).</para>
 /// </summary>
 [ApiController]
 [Route("api/v1/play-queue")]
 public class PlayQueueController(IMediator mediator) : ControllerBase
 {
     /// <summary>
-    /// The song at <paramref name="position"/> of the shuffle <paramref name="seed"/> makes of the caller's library
-    /// (no <paramref name="playlistId"/>) or of one of their playlists, with a signed stream link. A playlist that is
-    /// missing, someone else's or empty is a 404.
+    /// The source's name, if it has songs to play: a check before playback starts that counts no play. A source that
+    /// is missing, someone else's or empty is a 404.
     /// </summary>
-    [HttpGet("item")]
+    [HttpGet("source")]
     [Authorize]
-    public async Task<IActionResult> GetItem([FromCurrentUser] User user, [FromQuery] string? playlistId,
-        [FromQuery] long seed, [FromQuery] long position, CancellationToken cancellationToken)
+    public async Task<IActionResult> Source([FromCurrentUser] User user, [FromQuery] string? source,
+        CancellationToken cancellationToken)
+        => this.ToActionResult(await mediator.Send(new DescribePlayQueueSourceQuery(user.UserId, source ?? ""), cancellationToken));
+
+    /// <summary>
+    /// Picks the next song after <see cref="NextSongRequest.AfterSongId"/> (none: the first) and counts it as played,
+    /// with a signed stream link. A source that is missing, someone else's or empty is a 404.
+    /// </summary>
+    [HttpPost("next")]
+    [Authorize]
+    public async Task<IActionResult> Next([FromCurrentUser] User user, [FromBody] NextSongRequest request,
+        CancellationToken cancellationToken)
         => this.ToActionResult(await mediator.Send(
-            new GetPlayQueueItemQuery(user.UserId, playlistId, seed, position), cancellationToken));
+            new PickNextSongCommand(user.UserId, request.Source ?? "", request.AfterSongId), cancellationToken));
+
+    /// <summary>The song played before <paramref name="songId"/> in this source; a 404 if there is none.</summary>
+    [HttpGet("previous")]
+    [Authorize]
+    public async Task<IActionResult> Previous([FromCurrentUser] User user, [FromQuery] string? source,
+        [FromQuery] string? songId, CancellationToken cancellationToken)
+        => this.ToActionResult(await mediator.Send(new GetPreviousSongQuery(user.UserId, source ?? "", songId ?? ""), cancellationToken));
+
+    /// <summary>A song of the queue again with a fresh link, counted as no new play.</summary>
+    [HttpGet("songs/{songId}")]
+    [Authorize]
+    public async Task<IActionResult> Song([FromCurrentUser] User user, string songId, [FromQuery] string? source,
+        CancellationToken cancellationToken)
+        => this.ToActionResult(await mediator.Send(new GetPlayQueueSongQuery(user.UserId, source ?? "", songId), cancellationToken));
 }
