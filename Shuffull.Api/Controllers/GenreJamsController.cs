@@ -44,7 +44,7 @@ public class GenreJamsController : ControllerBase
     {
         var command = new SaveGenreJamCommand(
             user.UserId, genreJamId, request.Name ?? "", request.Whitelists, request.Blacklists, request.HeavinessMin, request.HeavinessMax,
-            request.LanguagesOnly ?? false);
+            request.LanguagesOnly);
         return this.ToActionResult(await _mediator.Send(command, cancellationToken));
     }
 
