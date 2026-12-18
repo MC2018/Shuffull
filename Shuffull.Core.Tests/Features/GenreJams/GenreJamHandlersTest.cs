@@ -35,8 +35,8 @@ public class GenreJamHandlersTest : IDisposable
     }
 
     private static SaveGenreJamCommand Save(string userId, string id, string name = "Loud", GenreJamFilters? whitelists = null,
-        GenreJamFilters? blacklists = null, int? min = null, int? max = null)
-        => new(userId, id, name, whitelists, blacklists, min, max);
+        GenreJamFilters? blacklists = null, int? min = null, int? max = null, bool? languagesOnly = null)
+        => new(userId, id, name, whitelists, blacklists, min, max, languagesOnly);
 
     private async Task<Result<SaveGenreJamResponse>> RunAsync(SaveGenreJamCommand command)
     {
@@ -95,6 +95,31 @@ public class GenreJamHandlersTest : IDisposable
         Assert.Equal(["rock"], saved.Blacklists.GenreIds!);
         Assert.Null(saved.HeavinessMin);
         Assert.Null(saved.HeavinessMax);
+    }
+
+    [Fact]
+    public async Task Save_LanguagesOnly_IsStored_KeptByASaveWithoutIt_AndClearedOnlyByFalse()
+    {
+        var me = await SeedUserAsync();
+        var english = new GenreJamFilters(LanguageIds: ["english", "instrumental"]);
+
+        var result = await RunAsync(Save(me.UserId, "jam-1", "Family", english, languagesOnly: true));
+
+        Assert.True(result.IsOk);
+        Assert.True(result.Get().GenreJam.LanguagesOnly);
+        Assert.True(Assert.Single(await ListAsync(me.UserId)).LanguagesOnly);
+
+        // A save that leaves the flag out comes from an app build that can't see it (one from before it): renaming
+        // the jam there mustn't turn Only off on every device.
+        Assert.True((await RunAsync(Save(me.UserId, "jam-1", "Family songs", english))).IsOk);
+        Assert.True(Assert.Single(await ListAsync(me.UserId)).LanguagesOnly);
+
+        Assert.True((await RunAsync(Save(me.UserId, "jam-1", "Family songs", english, languagesOnly: false))).IsOk);
+        Assert.False(Assert.Single(await ListAsync(me.UserId)).LanguagesOnly);
+
+        // A new jam saved without the flag is an Any jam.
+        Assert.True((await RunAsync(Save(me.UserId, "jam-2", "Old build", english))).IsOk);
+        Assert.False((await ListAsync(me.UserId)).Single(j => j.GenreJamId == "jam-2").LanguagesOnly);
     }
 
     [Fact]

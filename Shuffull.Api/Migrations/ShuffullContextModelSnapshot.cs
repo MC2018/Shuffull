@@ -86,6 +86,9 @@ namespace Shuffull.Api.Migrations
                     b.Property<int?>("HeavinessMin")
                         .HasColumnType("integer");
 
+                    b.Property<bool>("LanguagesOnly")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(100)

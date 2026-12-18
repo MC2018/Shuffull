@@ -35,6 +35,7 @@ public class SaveGenreJamHandler(ShuffullContext context) : IRequestHandler<Save
 
             if (jam is null)
             {
+                // LanguagesOnly starts false, so a new jam saved without the flag is an Any jam.
                 jam = new GenreJam { GenreJamId = request.GenreJamId, UserId = request.UserId };
                 context.GenreJams.Add(jam);
             }
@@ -44,6 +45,8 @@ public class SaveGenreJamHandler(ShuffullContext context) : IRequestHandler<Save
             jam.Blacklists = (request.Blacklists ?? GenreJamFilters.Empty).Normalized();
             jam.HeavinessMin = request.HeavinessMin;
             jam.HeavinessMax = request.HeavinessMax;
+            // An app build from before the flag leaves it out and can't see it: its save keeps what's stored.
+            jam.LanguagesOnly = request.LanguagesOnly ?? jam.LanguagesOnly;
             jam.Version = DateTime.UtcNow;
 
             await context.SaveChangesAsync(cancellationToken);

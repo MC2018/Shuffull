@@ -129,6 +129,27 @@ public class ShufflePoolTest : IDisposable
     }
 
     [Fact]
+    public void OnlyTheseLanguages_LeavesOutASongWithAnyOtherLanguage_WhileIncludeStillPlaysIt()
+    {
+        // Shuffull#160: "English only" keeps out an English + Japanese song, which including English still plays.
+        var context = _database.Context;
+        context.Tags.AddRange(new Language { TagId = "en", Name = "English" }, new Language { TagId = "ja", Name = "Japanese" },
+            new Language { TagId = "ko", Name = "Korean" });
+        AddSong(context, "en-song", "elvis", ["en", "rock"], heaviness: null, exploratory: false);
+        AddSong(context, "mixed-song", "elvis", ["en", "ja"], heaviness: null, exploratory: false);
+        AddSong(context, "ja-song", "elvis", ["ja"], heaviness: null, exploratory: false);
+        AddSong(context, "late-tag", "elvis", ["en", "ko"], heaviness: null, exploratory: false);
+        context.SaveChanges();
+        var english = GenreJamFilters.Empty with { LanguageIds = ["en"] };
+
+        Assert.Equal(["en-song", "late-tag", "mixed-song"], Pool(Jam(english)).Order());
+        // Korean was never picked or excluded, and still keeps "late-tag" out; a Genre tag doesn't count as a language.
+        Assert.Equal(["en-song"], Pool(Jam(english) with { LanguagesOnly = true }));
+        // With no language picked the flag narrows nothing.
+        Assert.Equal(Pool(Jam()), Pool(Jam() with { LanguagesOnly = true }));
+    }
+
+    [Fact]
     public void AHeavinessBound_LeavesOutSongsWithNoHeaviness()
     {
         Assert.Equal(["blue-xmas"], Pool(Jam(min: 5)));

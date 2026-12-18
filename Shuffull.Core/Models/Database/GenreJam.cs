@@ -42,6 +42,13 @@ public class GenreJam
 
     public int? HeavinessMax { get; set; }
 
+    /// <summary>
+    /// When true, the included languages are the ONLY ones a song may have: a song tagged with any language outside
+    /// them (English + Japanese, under "only English") is left out, as is one with no language tag. When false, the
+    /// included languages mean "has at least one of these".
+    /// </summary>
+    public bool LanguagesOnly { get; set; }
+
     /// <summary>When the jam was last saved.</summary>
     [Required]
     public DateTime Version { get; set; }
