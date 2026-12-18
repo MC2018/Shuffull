@@ -7,6 +7,10 @@ using Microsoft.AspNetCore.WebUtilities;
 using Nut.Results;
 using Shuffull.Api.Configuration;
 using Shuffull.Api.Services.OAuth;
+using Shuffull.Core.Errors;
+using Shuffull.Core.Features.OAuth;
+using Shuffull.Core.Features.OAuth.IssueOAuthGrant;
+using Shuffull.Core.Features.OAuth.RefreshOAuthGrant;
 using Shuffull.Core.Features.Users.AuthenticateUser;
 using Shuffull.Core.Tools;
 
@@ -27,7 +31,7 @@ namespace Shuffull.Api.Controllers;
 /// client didn't register would hand someone else the code.</para>
 /// </summary>
 [Route("oauth")]
-public class OAuthController(IMediator mediator, IConfiguration configuration, OAuthCodeStore codes, OAuthTokenService tokens)
+public class OAuthController(IMediator mediator, IConfiguration configuration, OAuthCodeStore codes, ILogger<OAuthController> logger)
     : ControllerBase
 {
     private readonly OAuthConfiguration _config = OAuthConfiguration.Load(configuration);
@@ -111,17 +115,14 @@ public class OAuthController(IMediator mediator, IConfiguration configuration, O
                 {
                     return TokenError(StatusCodes.Status400BadRequest, "invalid_grant", "The code is invalid, expired or already used.");
                 }
-                var issued = await tokens.IssueAsync(userId, client.ClientId, cancellationToken);
-                return issued is null
-                    ? TokenError(StatusCodes.Status400BadRequest, "invalid_grant", "The account no longer exists.")
-                    : new JsonResult(issued);
+                var issued = await mediator.Send(new IssueOAuthGrantCommand(userId, client.ClientId), cancellationToken);
+                return TokenResult(issued, client.ClientId, "The account no longer exists.");
             }
             case "refresh_token":
             {
-                var refreshed = await tokens.RefreshAsync(form["refresh_token"], client.ClientId, cancellationToken);
-                return refreshed is null
-                    ? TokenError(StatusCodes.Status400BadRequest, "invalid_grant", "The link was revoked or the password changed. Link the account again.")
-                    : new JsonResult(refreshed);
+                var refreshed = await mediator.Send(
+                    new RefreshOAuthGrantCommand(form["refresh_token"].ToString(), client.ClientId), cancellationToken);
+                return TokenResult(refreshed, client.ClientId, "The link was revoked or the password changed. Link the account again.");
             }
             case "":
                 return TokenError(StatusCodes.Status400BadRequest, "invalid_request", "grant_type is required.");
@@ -194,6 +195,28 @@ public class OAuthController(IMediator mediator, IConfiguration configuration, O
     private static bool SecretMatches(string expected, string? actual) =>
         actual is not null && CryptographicOperations.FixedTimeEquals(
             SHA256.HashData(Encoding.UTF8.GetBytes(expected)), SHA256.HashData(Encoding.UTF8.GetBytes(actual)));
+
+    /// <summary>
+    /// The tokens, or the OAuth error for a refusal. The caller gets <paramref name="refusal"/>; the log gets the real
+    /// reason. A server fault is a 500, so Alexa retries instead of dropping the link.
+    /// </summary>
+    private IActionResult TokenResult(Result<OAuthTokenResponse> result, string clientId, string refusal)
+    {
+        if (result.IsOk)
+        {
+            return new JsonResult(result.Get());
+        }
+
+        var error = result.GetError();
+        if (ResultErrors.KindOf(error) is ErrorKind.ServerFault or ErrorKind.Unavailable)
+        {
+            logger.LogError(error, "OAuth token request from client {ClientId} failed", clientId);
+            return TokenError(StatusCodes.Status500InternalServerError, "server_error", "Try again shortly.");
+        }
+
+        logger.LogInformation("OAuth token request from client {ClientId} refused: {Reason}", clientId, error.Message);
+        return TokenError(StatusCodes.Status400BadRequest, "invalid_grant", refusal);
+    }
 
     private JsonResult TokenError(int status, string error, string description) =>
         new(new Dictionary<string, string> { ["error"] = error, ["error_description"] = description }) { StatusCode = status };

@@ -102,7 +102,6 @@ builder.Services.AddHostedService<PlaybackSessionPruneService>();
 // and the signed, short-lived song links speakers stream from (/api/v1/stream). Codes live in memory: one instance.
 builder.Services.TryAddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<Shuffull.Api.Services.OAuth.OAuthCodeStore>();
-builder.Services.AddScoped<Shuffull.Api.Services.OAuth.OAuthTokenService>();
 builder.Services.AddSingleton<StreamLinks>();
 builder.Services.AddSingleton<IStreamLinks>(sp => sp.GetRequiredService<StreamLinks>());
 builder.Services.AddSingleton<IShuffleRandom, SystemShuffleRandom>();

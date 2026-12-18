@@ -14,7 +14,7 @@ public class PickNextSongHandler(
     ISongMediaSizes mediaSizes,
     IShuffleRandom random,
     TimeProvider clock,
-    IRequestHandler<UpdateSongsLastPlayedCommand, Result<UpdateSongsLastPlayedResponse>> stampLastPlayed)
+    ISender sender)
     : IRequestHandler<PickNextSongCommand, Result<PlayQueueItem>>
 {
     public async Task<Result<PlayQueueItem>> Handle(PickNextSongCommand request, CancellationToken cancellationToken)
@@ -52,7 +52,8 @@ public class PickNextSongHandler(
                     : $"{source.Name} has no songs to play."));
             }
 
-            var stamped = await stampLastPlayed.Handle(
+            // Through the pipeline, so the stamp's own validator runs too.
+            var stamped = await sender.Send(
                 new UpdateSongsLastPlayedCommand(request.UserId, [new SongLastPlayed(songId, now)]), cancellationToken);
             if (stamped.IsError)
             {

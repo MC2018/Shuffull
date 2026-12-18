@@ -14,7 +14,7 @@ namespace Shuffull.Api.Controllers;
 /// <summary>
 /// A shuffled queue for players that can't sync the library, today the Alexa skill (Shuffull#157). The server picks
 /// each song by the app's own shuffle rules, so the caller keeps only the source and the song playing now. A source is
-/// <c>library</c>, <c>playlist:&lt;id&gt;</c>, <c>jam:&lt;id&gt;</c> (a Genre Jam) or <c>song:&lt;id&gt;</c>.
+/// <c>library</c>, <c>playlist:{id}</c>, <c>jam:{id}</c> (a Genre Jam) or <c>song:{id}</c>.
 ///
 /// <para>Everything lives under <c>/api/v1/play-queue</c> because that is all a play-scoped token may call
 /// (<c>JwtMiddleware</c>).</para>

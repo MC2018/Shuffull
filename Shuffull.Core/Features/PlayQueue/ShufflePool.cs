@@ -125,7 +125,8 @@ public static class ShufflePool
     /// while it is one of <paramref name="avoid"/>. Null for an empty library.
     ///
     /// <para>The app's <c>getRandomSongId</c> leaves out only songs hidden as duplicates. This also leaves out the
-    /// caller's dislikes and audition songs, as every scoped pool does (Shuffull#157, "decided without you").</para>
+    /// caller's dislikes and audition songs, as every scoped pool does: a speaker has no skip-and-dislike button at hand,
+    /// so it shouldn't play a song the user said never to play again, nor an untried audition outside its mix.</para>
     /// </summary>
     public static async Task<string?> RandomLibrarySongAsync(ShuffullContext context, string userId,
         IReadOnlyCollection<string> avoid, Func<double> random, CancellationToken cancellationToken)

@@ -2,6 +2,7 @@ using Shuffull.Core.Features.PlayQueue;
 using Shuffull.Core.Models.Database;
 using Shuffull.Core.Models.Dtos;
 using Shuffull.Core.Models.Enums;
+using Shuffull.Core.Persistence;
 using Shuffull.Core.Tests.Infrastructure;
 
 namespace Shuffull.Core.Tests.Features.PlayQueue;
@@ -12,18 +13,28 @@ namespace Shuffull.Core.Tests.Features.PlayQueue;
 /// </summary>
 public class ShufflePoolTest : IDisposable
 {
-    private static readonly DateTime T0 = new(2026, 12, 19, 12, 0, 0, DateTimeKind.Utc);
+    internal static readonly DateTime T0 = new(2026, 12, 19, 12, 0, 0, DateTimeKind.Utc);
     private readonly DatabaseFixture _database = new();
 
     public ShufflePoolTest()
     {
-        var context = _database.Context;
+        Seed(_database.Context);
+    }
+
+    /// <summary>The library every pool test reads, shared with <see cref="ShufflePoolPostgresTest"/>.</summary>
+    internal static void Seed(ShuffullContext context)
+    {
         context.Users.AddRange(
             new User { UserId = "me", Username = "me", Version = T0, ServerHash = "hash" },
             new User { UserId = "other", Username = "other", Version = T0, ServerHash = "hash" });
         context.Artists.AddRange(new Artist { ArtistId = "bing", Name = "Bing" }, new Artist { ArtistId = "elvis", Name = "Elvis" });
         context.Tags.AddRange(new Genre { TagId = "jazz", Name = "Jazz" }, new Genre { TagId = "rock", Name = "Rock" },
             new Mood { TagId = "cosy", Name = "Cosy" });
+        void Song(string id, string artist, string[] tags, int? heaviness, bool exploratory = false) =>
+            AddSong(context, id, artist, tags, heaviness, exploratory);
+        void Report(string id, string reporter, string hidden, SongDuplicateReportStatus status) =>
+            AddReport(context, id, reporter, hidden, status);
+
         Song("white-xmas", artist: "bing", tags: ["jazz", "cosy"], heaviness: 2);
         Song("blue-xmas", artist: "elvis", tags: ["rock", "cosy"], heaviness: 6);
         Song("hound-dog", artist: "elvis", tags: ["rock"], heaviness: null);
@@ -48,9 +59,8 @@ public class ShufflePoolTest : IDisposable
         context.SaveChanges();
     }
 
-    private void Song(string id, string artist, string[] tags, int? heaviness, bool exploratory = false)
+    private static void AddSong(ShuffullContext context, string id, string artist, string[] tags, int? heaviness, bool exploratory)
     {
-        var context = _database.Context;
         context.Songs.Add(new Song
         {
             SongId = id, Name = id, FileHash = $"hash-{id}", FileExtension = ".mp3", Version = T0,
@@ -63,8 +73,8 @@ public class ShufflePoolTest : IDisposable
         }
     }
 
-    private void Report(string id, string reporter, string hidden, SongDuplicateReportStatus status) =>
-        _database.Context.SongDuplicateReports.Add(new SongDuplicateReport
+    private static void AddReport(ShuffullContext context, string id, string reporter, string hidden, SongDuplicateReportStatus status) =>
+        context.SongDuplicateReports.Add(new SongDuplicateReport
         {
             ReportId = id, ReporterUserId = reporter, SongId = hidden, HiddenSongId = hidden, PairKey = $"{id}-{hidden}",
             Kind = SongDuplicateReportKind.DifferentVersion, Status = status, CreatedAt = T0, Version = T0,

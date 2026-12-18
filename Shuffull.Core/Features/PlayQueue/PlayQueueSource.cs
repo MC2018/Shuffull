@@ -9,24 +9,6 @@ using Shuffull.Core.Tools;
 namespace Shuffull.Core.Features.PlayQueue;
 
 /// <summary>
-/// One song of a play queue, with a signed link a speaker can stream it from (Shuffull#157, for the Alexa skill).
-/// </summary>
-/// <param name="Source">The queue's source, as asked: <c>library</c>, <c>playlist:&lt;id&gt;</c>, <c>jam:&lt;id&gt;</c>
-/// or <c>song:&lt;id&gt;</c>.</param>
-/// <param name="SourceName">The playlist's or jam's name; null for the library or a song.</param>
-/// <param name="AlbumArtUrl">Null when the song has no album art.</param>
-/// <param name="StreamUrl">Plays without sign-in until <paramref name="StreamExpiresAt"/>.</param>
-public record PlayQueueItem(
-    string Source,
-    string? SourceName,
-    string SongId,
-    string Name,
-    IReadOnlyList<string> Artists,
-    string? AlbumArtUrl,
-    string StreamUrl,
-    DateTime StreamExpiresAt);
-
-/// <summary>
 /// A queue's source, checked against the caller. <see cref="Scope"/> is null when the queue shuffles the whole library:
 /// <c>library</c>, a jam with no filters (the app plays one as the library too), and a song once it has played.
 /// <see cref="FirstSongId"/> is the song a <c>song:</c> queue opens with.
@@ -83,17 +65,26 @@ public sealed record PlayQueueSource(string Source, string? Name, ShuffleScope? 
                     return Result.Error<PlayQueueSource>(ResultErrors.NotFound("Genre Jam not found."));
                 }
 
+                var whitelists = jam.Whitelists.Normalized();
+                var blacklists = jam.Blacklists.Normalized();
+                var byAppId = whitelists.ArtistIds!.Count == 0 && blacklists.ArtistIds!.Count == 0
+                    ? null
+                    : await ServerArtistIdsByAppIdAsync(context, cancellationToken);
                 var scope = new ShuffleScope(
-                    await WithServerArtistIdsAsync(context, jam.Whitelists.Normalized(), cancellationToken),
-                    await WithServerArtistIdsAsync(context, jam.Blacklists.Normalized(), cancellationToken),
+                    WithServerArtistIds(whitelists, byAppId),
+                    WithServerArtistIds(blacklists, byAppId),
                     jam.HeavinessMin,
                     jam.HeavinessMax);
                 return Result.Ok(new PlayQueueSource(source, jam.Name, scope.HasAnyFilter ? scope : null, null));
 
-            default:
+            case "song":
                 return await CanPlayAsync(context, userId, id, cancellationToken)
                     ? Result.Ok(new PlayQueueSource(source, null, null, id))
                     : Result.Error<PlayQueueSource>(ResultErrors.NotFound("Song not found."));
+
+            default:
+                // The validators accept only IsWellFormed sources, so this is a kind added to Kinds and not here.
+                return Result.Error<PlayQueueSource>($"Unknown source kind '{kind}'.");
         }
     }
 
@@ -107,61 +98,32 @@ public sealed record PlayQueueSource(string Source, string? Name, ShuffleScope? 
             && (!s.Exploratory || s.PlaylistSongs.Any(ps => ps.Playlist.UserId == userId)), cancellationToken);
 
     /// <summary>
-    /// The jam's filters with the app's artist ids swapped for the server's (<see cref="AppArtistIds"/>). An app id no
-    /// server artist hashes to is kept as it is, so it still matches nothing rather than emptying the filter.
+    /// Every server artist id under the app's id for it (<see cref="AppArtistIds"/>). The app id is a hash of the name,
+    /// so it can't be matched in SQL: this reads the artist table once per call, for both of a jam's filter lists. It
+    /// isn't cached, so a newly added artist matches at once; the read is one small table per song handed out.
     /// </summary>
-    private static async Task<GenreJamFilters> WithServerArtistIdsAsync(ShuffullContext context, GenreJamFilters filters,
+    private static async Task<ILookup<string, string>> ServerArtistIdsByAppIdAsync(ShuffullContext context,
         CancellationToken cancellationToken)
     {
-        if (filters.ArtistIds!.Count == 0)
+        var artists = await context.Artists.AsNoTracking().Select(a => new { a.ArtistId, a.Name }).ToListAsync(cancellationToken);
+        return artists.ToLookup(a => AppArtistIds.For(a.Name), a => a.ArtistId);
+    }
+
+    /// <summary>
+    /// The jam's filters with the app's artist ids swapped for the server's. An app id no server artist hashes to is
+    /// kept as it is, so it still matches nothing rather than emptying the filter.
+    /// </summary>
+    private static GenreJamFilters WithServerArtistIds(GenreJamFilters filters, ILookup<string, string>? byAppId)
+    {
+        if (byAppId is null || filters.ArtistIds!.Count == 0)
         {
             return filters;
         }
 
-        var artists = await context.Artists.AsNoTracking().Select(a => new { a.ArtistId, a.Name }).ToListAsync(cancellationToken);
-        var byAppId = artists.ToLookup(a => AppArtistIds.For(a.Name), a => a.ArtistId);
         var serverIds = filters.ArtistIds!
             .SelectMany(appId => byAppId.Contains(appId) ? byAppId[appId] : [appId])
             .Distinct()
             .ToList();
         return filters with { ArtistIds = serverIds };
-    }
-}
-
-/// <summary>Builds a <see cref="PlayQueueItem"/>: the song's name, artists and art, and a fresh signed link.</summary>
-public static class PlayQueueItems
-{
-    public static async Task<Result<PlayQueueItem>> LoadAsync(ShuffullContext context, IStreamLinks streamLinks,
-        ISongMediaSizes mediaSizes, PlayQueueSource source, string songId, CancellationToken cancellationToken)
-    {
-        var song = await context.Songs
-            .AsNoTracking()
-            .Where(s => s.SongId == songId)
-            .Select(s => new
-            {
-                s.SongId,
-                s.Name,
-                s.FileHash,
-                s.FileExtension,
-                Artists = s.SongArtists.Select(sa => sa.Artist.Name).ToList(),
-            })
-            .FirstOrDefaultAsync(cancellationToken);
-        if (song is null)
-        {
-            return Result.Error<PlayQueueItem>(ResultErrors.NotFound("That song was just removed. Skip to the next one."));
-        }
-
-        var link = streamLinks.ForSong(song.SongId);
-        var artBytes = mediaSizes.GetSongMediaSize(song.FileHash, song.FileExtension)?.ArtBytes ?? 0;
-
-        return Result.Ok(new PlayQueueItem(
-            source.Source,
-            source.Name,
-            song.SongId,
-            song.Name,
-            song.Artists.Order(StringComparer.Ordinal).ToList(),
-            artBytes > 0 ? streamLinks.AlbumArtUrl(song.FileHash) : null,
-            link.Url,
-            link.ExpiresAt));
     }
 }

@@ -20,7 +20,7 @@ public static class ShuffleWindow
 
     /// <summary>
     /// "Never played" as the app defines it: no play record, or one at or before 1970. The server seeds a UserSong
-    /// with <see cref="DateTime.MinValue"/>, which the app reads as a negative epoch, so <c>&lt;= 0</c>, not null-ness,
+    /// with <see cref="DateTime.MinValue"/>, which the app reads as a negative epoch, so "at most 0", not null-ness,
     /// is what separates never from ever.
     /// </summary>
     public static bool HasBeenPlayed(ShuffleCandidate candidate) =>

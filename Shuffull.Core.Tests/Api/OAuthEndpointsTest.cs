@@ -9,9 +9,12 @@ using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Moq;
+using FluentValidation;
 using Nut.Results;
 using Shuffull.Api.Services.OAuth;
+using Shuffull.Core.Authentication;
+using Shuffull.Core.Behaviors;
+using Shuffull.Core.Features.OAuth;
 using Shuffull.Api.Tools.Authorization;
 using Shuffull.Core.Features.Users;
 using Shuffull.Core.Features.Users.AuthenticateUser;
@@ -53,15 +56,17 @@ public class OAuthEndpointsTest : IDisposable
 
     private static string Challenge(string verifier) => WebEncoders.Base64UrlEncode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
 
+    /// <summary>The password check, stubbed: only alice with "pass word", hashed the way the app hashes it.</summary>
+    private sealed class StubAuthenticateUser : IRequestHandler<AuthenticateUserCommand, Result<AuthSessionResponse>>
+    {
+        public Task<Result<AuthSessionResponse>> Handle(AuthenticateUserCommand request, CancellationToken cancellationToken) =>
+            Task.FromResult(request is { Username: "alice" } && request.UserHash == Hasher.Argon2Hash("alice;pass word")
+                ? Result.Ok(new AuthSessionResponse(new UserDto("user-1", "alice", DateTime.UtcNow, false), "app-token", DateTime.UtcNow))
+                : Result.Error<AuthSessionResponse>("Username/password is incorrect."));
+    }
+
     private Task<ApiTestHost> StartAsync()
     {
-        var mediator = new Mock<IMediator>();
-        mediator.Setup(m => m.Send(It.IsAny<IRequest<Result<AuthSessionResponse>>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IRequest<Result<AuthSessionResponse>> request, CancellationToken _) =>
-                request is AuthenticateUserCommand { Username: "alice" } command && command.UserHash == Hasher.Argon2Hash("alice;pass word")
-                    ? Result.Ok(new AuthSessionResponse(new UserDto("user-1", "alice", DateTime.UtcNow, false), "app-token", DateTime.UtcNow))
-                    : Result.Error<AuthSessionResponse>("Username/password is incorrect."));
-
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["Jwt:Secret"] = "test-secret-key-that-is-long-enough-123456",
@@ -79,13 +84,21 @@ public class OAuthEndpointsTest : IDisposable
 
         return ApiTestHost.StartAsync(services =>
         {
+            var coreAssembly = typeof(ValidationBehavior<,>).Assembly;
             services.AddSingleton<IConfiguration>(configuration);
-            services.AddSingleton(mediator.Object);
             services.AddSingleton<TimeProvider>(_clock);
             services.AddSingleton(_codes);
             services.AddScoped<ShuffullContext>(_ => _database.CreateContext());
             services.AddScoped<JwtHelper>();
-            services.AddScoped<OAuthTokenService>();
+            services.AddScoped<IAuthTokenGenerator, JwtAuthTokenGenerator>();
+            services.AddValidatorsFromAssemblies([coreAssembly]);
+            services.AddMediatR(cfg =>
+            {
+                cfg.RegisterServicesFromAssemblies(coreAssembly);
+                cfg.AddOpenBehavior(typeof(ValidationBehavior<,>));
+            });
+            // Registered after the scan, so it replaces the real login handler.
+            services.AddTransient<IRequestHandler<AuthenticateUserCommand, Result<AuthSessionResponse>>, StubAuthenticateUser>();
         });
     }
 
@@ -213,7 +226,7 @@ public class OAuthEndpointsTest : IDisposable
 
         var refreshToken = body["refresh_token"]!.GetValue<string>();
         var grant = await _database.CreateContext().OAuthGrants.SingleAsync();
-        Assert.Equal(OAuthTokenService.HashToken(refreshToken), grant.RefreshTokenHash);
+        Assert.Equal(OAuthGrants.HashToken(refreshToken), grant.RefreshTokenHash);
         Assert.NotEqual(refreshToken, grant.RefreshTokenHash);
 
         _clock.UtcNow = _clock.UtcNow.AddDays(30);
@@ -325,9 +338,9 @@ public class OAuthEndpointsTest : IDisposable
         var refreshToken = (await JsonAsync(await SwapCodeAsync(host, await CodeFromSignInAsync(host))))["refresh_token"]!.GetValue<string>();
         var refresh = new Dictionary<string, string> { ["grant_type"] = "refresh_token", ["refresh_token"] = refreshToken };
 
-        _clock.UtcNow += OAuthTokenService.IdleLifetime; // exactly at the limit: still alive, and the clock restarts
+        _clock.UtcNow += OAuthGrants.IdleLifetime; // exactly at the limit: still alive, and the clock restarts
         Assert.Equal(HttpStatusCode.OK, (await TokenAsync(host, refresh)).StatusCode);
-        _clock.UtcNow += OAuthTokenService.IdleLifetime + TimeSpan.FromSeconds(1);
+        _clock.UtcNow += OAuthGrants.IdleLifetime + TimeSpan.FromSeconds(1);
         var response = await TokenAsync(host, refresh);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
