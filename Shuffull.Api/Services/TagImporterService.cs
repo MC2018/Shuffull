@@ -107,7 +107,7 @@ namespace Shuffull.Api.Services
         /// <summary>
         /// Every main genre in either list, each with the sub-genres either list gives it.
         /// </summary>
-        public static GenresFile Merge(GenresFile canonical, GenresFile local)
+        internal static GenresFile Merge(GenresFile canonical, GenresFile local)
         {
             var mains = new List<GenresFile.MainGenre>();
             foreach (var main in canonical.MainGenres.Concat(local.MainGenres))

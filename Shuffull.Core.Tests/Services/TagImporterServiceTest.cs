@@ -28,7 +28,11 @@ public class TagImporterServiceTest : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    private TagImporterService Importer(GenresFile genres)
+    /// <summary>
+    /// An importer reading <paramref name="genres"/> as the file on disk, and an empty canonical list unless
+    /// <paramref name="shippedCanonical"/> keeps the one Shuffull.Metadata ships.
+    /// </summary>
+    private TagImporterService Importer(GenresFile genres, bool shippedCanonical = false)
     {
         var storage = new Mock<IFileStorageService>();
         storage.Setup(s => s.DownloadSerializableObjectAsync<GenresFile>(It.IsAny<string>(), It.IsAny<CancellationToken>()))
@@ -41,7 +45,12 @@ public class TagImporterServiceTest : IDisposable
         {
             ["Shuffull:Files:GenresFile"] = "genres.json",
         }).Build();
-        return new TagImporterService(configuration, services) { CanonicalGenres = () => new GenresFile() };
+        var importer = new TagImporterService(configuration, services);
+        if (!shippedCanonical)
+        {
+            importer.CanonicalGenres = () => new GenresFile();
+        }
+        return importer;
     }
 
     private static GenresFile Genres(string main, params string[] subs) =>
@@ -137,10 +146,7 @@ public class TagImporterServiceTest : IDisposable
     [Fact]
     public async Task Import_ShipsWithTheCanonicalList()
     {
-        var importer = Importer(new GenresFile());
-        importer.CanonicalGenres = GenresFile.LoadCanonical;
-
-        await importer.ImportGenreList(CancellationToken.None);
+        await Importer(new GenresFile(), shippedCanonical: true).ImportGenreList(CancellationToken.None);
 
         var check = _database.CreateContext();
         Assert.True(await check.GenreRelations.AnyAsync(r => r.MainGenre.Name == "Pop" && r.SubGenre.Name == "A Cappella"));
