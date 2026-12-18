@@ -1,6 +1,7 @@
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.FileProviders;
 using NLog.Web;
 using Shuffull.Api.Configuration;
@@ -82,9 +83,10 @@ builder.Services.AddSingleton<Shuffull.Core.Tools.TagStalenessJudge>();
 builder.Services.AddSingleton<IAuditionPromotionService, AuditionPromotionService>();
 builder.Services.AddSingleton<ISongEnrichmentService, SongEnrichmentService>();
 // Deletes a purged song's stored media (audio + album art); used by PurgedSongMediaSweepService once a tombstone's grace window has passed.
-builder.Services.AddSingleton<ISongMediaStore, SongMediaStore>();
+builder.Services.AddSingleton<SongMediaStore>();
+builder.Services.AddSingleton<ISongMediaStore>(sp => sp.GetRequiredService<SongMediaStore>());
 // Stats the same two files for GET /api/v1/songs/sizes (Shuffull#150).
-builder.Services.AddSingleton<ISongMediaSizes, SongMediaStore>();
+builder.Services.AddSingleton<ISongMediaSizes>(sp => sp.GetRequiredService<SongMediaStore>());
 builder.Services.AddHostedService<PurgedSongMediaSweepService>();
 builder.Services.AddHostedService<SongImportService>();
 builder.Services.AddHostedService<ExternalSongImporterService>();
@@ -94,6 +96,15 @@ builder.Services.AddHostedService<ExternalSongImporterService>();
 // assumes one API instance. The prune drops sessions untouched for 30 days.
 builder.Services.AddPlaybackChannel();
 builder.Services.AddHostedService<PlaybackSessionPruneService>();
+
+// --- Alexa skill (Shuffull#157) ------------------------------------------------------------------
+// Account linking (/oauth/authorize, /oauth/token) for clients listed under OAuth:Clients (env only; none = off),
+// and the signed, short-lived song links speakers stream from (/api/v1/stream). Codes live in memory: one instance.
+builder.Services.TryAddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<Shuffull.Api.Services.OAuth.OAuthCodeStore>();
+builder.Services.AddSingleton<StreamLinks>();
+builder.Services.AddSingleton<IStreamLinks>(sp => sp.GetRequiredService<StreamLinks>());
+builder.Services.AddSingleton<IShuffleRandom, SystemShuffleRandom>();
 
 // --- Song request search -----------------------------------------------------------------------
 // Relays the app's song search to the producer (Shuffull#58). Off, with no outbound call, until

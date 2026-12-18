@@ -147,6 +147,24 @@ public class JwtMiddleware
             return;
         }
 
+        // A scoped token (a linked skill's) counts only on its own routes; anywhere else it is no sign-in at all.
+        var scope = jwtToken.Claims.FirstOrDefault(x => x.Type == JwtHelper.ScopeClaim)?.Value;
+        if (scope != null && !ScopeAllows(scope, httpContext.Request.Path))
+        {
+            _logger.LogInformation("Token for user {UserId} has scope {Scope}, which doesn't cover this route; request will be treated as unauthenticated.", userId, scope);
+            return;
+        }
+
         httpContext.Items[UserKey] = user;
     }
+
+    /// <summary>
+    /// The routes a scoped token may use. An unknown scope allows nothing, so a scope added to tokens before it is
+    /// added here fails closed.
+    /// </summary>
+    internal static bool ScopeAllows(string scope, PathString path) => scope switch
+    {
+        JwtHelper.PlayScope => path.StartsWithSegments("/api/v1/play-queue", StringComparison.OrdinalIgnoreCase),
+        _ => false,
+    };
 }

@@ -19,4 +19,10 @@ public class FakeAuthTokenGenerator : IAuthTokenGenerator
         LastUser = user;
         return new AuthToken($"token-for-{user.UserId}", FixedExpiration);
     }
+
+    public AuthToken GeneratePlay(User user, DateTime issuedAt)
+    {
+        LastUser = user;
+        return new AuthToken($"play-token-for-{user.UserId}", issuedAt.AddHours(1));
+    }
 }

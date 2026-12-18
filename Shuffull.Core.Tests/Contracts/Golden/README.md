@@ -45,6 +45,8 @@ request bodies, when the API stops binding them.
 | `song-requests-ack-response` | `POST /api/v1/song-requests/ack` | funnel (YoutubeFunnel#21) |
 | `song-requests-search` | `GET /api/v1/song-requests/search` | app |
 | `capabilities` | `GET /api/v1/capabilities` | app |
+| `play-queue-item` | `POST /api/v1/play-queue/next`, `GET /api/v1/play-queue/previous`, `GET /api/v1/play-queue/songs/{songId}` | Alexa skill (Shuffull#157) |
+| `play-queue-source` | `GET /api/v1/play-queue/source` | Alexa skill (Shuffull#157) |
 | `songs-tags` | `POST /api/v1/songs/{id}/tags` (request body) | funnel sends |
 | `youtube-ratings-ack` | `POST /api/v1/youtube-ratings/ack` (request body) | funnel sends |
 | `songs-pending-tags-holds` | `POST /api/v1/songs/pending-tags/holds` (request body) | funnel sends |
@@ -57,6 +59,7 @@ request bodies, when the API stops binding them.
 | `users-authenticate-request` | `POST /api/v1/users/authenticate` and `POST /api/v1/users` (request body) | app sends |
 | `users-me-password-request` | `POST /api/v1/users/me/password` (request body; the response is `users-authenticate`) | app sends (ShuffullApp#158) |
 | `songs-list-request` | `POST /api/v1/songs/list` (request body) | app sends |
+| `play-queue-next-request` | `POST /api/v1/play-queue/next` (request body) | Alexa skill sends (Shuffull#157) |
 | `playlists-list-request` | `POST /api/v1/playlists/list` (request body) | app sends |
 | `user-songs-create` | `PUT /api/v1/user-songs` (request body) | app sends |
 | `user-songs-last-played` | `POST /api/v1/user-songs/last-played` (request body) | app sends |

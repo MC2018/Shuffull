@@ -218,6 +218,44 @@ namespace Shuffull.Api.Migrations
                     b.ToTable("Listens");
                 });
 
+            modelBuilder.Entity("Shuffull.Core.Models.Database.OAuthGrant", b =>
+                {
+                    b.Property<string>("OAuthGrantId")
+                        .HasColumnType("text");
+
+                    b.Property<string>("ClientId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("LastUsedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("RefreshTokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("SecurityStamp")
+                        .HasColumnType("text");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("OAuthGrantId");
+
+                    b.HasIndex("RefreshTokenHash")
+                        .IsUnique();
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("OAuthGrants");
+                });
+
             modelBuilder.Entity("Shuffull.Core.Models.Database.PlaybackSession", b =>
                 {
                     b.Property<string>("UserId")
@@ -1095,6 +1133,17 @@ namespace Shuffull.Api.Migrations
                 });
 
             modelBuilder.Entity("Shuffull.Core.Models.Database.Listen", b =>
+                {
+                    b.HasOne("Shuffull.Core.Models.Database.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Shuffull.Core.Models.Database.OAuthGrant", b =>
                 {
                     b.HasOne("Shuffull.Core.Models.Database.User", "User")
                         .WithMany()

@@ -12,6 +12,9 @@ public class JwtAuthTokenGenerator : IAuthTokenGenerator
 {
     private static readonly TimeSpan TokenLifetime = TimeSpan.FromDays(30);
 
+    /// <summary>A linked skill's access token lives an hour; it refreshes with its refresh token.</summary>
+    public static readonly TimeSpan PlayTokenLifetime = TimeSpan.FromHours(1);
+
     private readonly JwtHelper _jwtHelper;
 
     public JwtAuthTokenGenerator(JwtHelper jwtHelper)
@@ -24,5 +27,11 @@ public class JwtAuthTokenGenerator : IAuthTokenGenerator
         var expiration = DateTime.UtcNow.Add(TokenLifetime);
         var token = _jwtHelper.GenerateJwtToken(user, expiration);
         return new AuthToken(token, expiration);
+    }
+
+    public AuthToken GeneratePlay(User user, DateTime issuedAt)
+    {
+        var expiration = issuedAt + PlayTokenLifetime;
+        return new AuthToken(_jwtHelper.GenerateJwtToken(user, issuedAt, expiration, JwtHelper.PlayScope), expiration);
     }
 }
