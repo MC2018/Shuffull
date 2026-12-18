@@ -41,7 +41,7 @@ public class TagImporterServiceTest : IDisposable
         {
             ["Shuffull:Files:GenresFile"] = "genres.json",
         }).Build();
-        return new TagImporterService(configuration, services);
+        return new TagImporterService(configuration, services) { CanonicalGenres = () => new GenresFile() };
     }
 
     private static GenresFile Genres(string main, params string[] subs) =>
@@ -94,5 +94,56 @@ public class TagImporterServiceTest : IDisposable
         var check = _database.CreateContext();
         Assert.Single(await check.Tags.AsNoTracking().Where(t => t.Name == "Swing").ToListAsync());
         Assert.Equal(2, await check.GenreRelations.CountAsync());
+    }
+
+    /// <summary>
+    /// The on-disk file is written once and then kept, so a genre added to Shuffull.Metadata's list (A Cappella,
+    /// Shuffull#155) reached the database only on a deployment that had never run before.
+    /// </summary>
+    [Fact]
+    public async Task Import_AddsACanonicalGenreTheFileOnDiskLacks()
+    {
+        var importer = Importer(Genres("Pop", "Synthpop"));
+        importer.CanonicalGenres = () => Genres("Pop", "Synthpop", "A Cappella");
+
+        await importer.ImportGenreList(CancellationToken.None);
+
+        var check = _database.CreateContext();
+        var subs = await check.GenreRelations.AsNoTracking().Select(r => r.SubGenre.Name).OrderBy(n => n).ToListAsync();
+        Assert.Equal(["A Cappella", "Synthpop"], subs);
+    }
+
+    [Fact]
+    public async Task Import_KeepsWhatTheFileOnDiskAdds()
+    {
+        var importer = Importer(new GenresFile
+        {
+            MainGenres =
+            [
+                new GenresFile.MainGenre { Name = "Pop", SubGenreNames = ["Synthpop", "Hyperpop"] },
+                new GenresFile.MainGenre { Name = "Phonk", SubGenreNames = ["Drift Phonk"] },
+            ],
+        });
+        importer.CanonicalGenres = () => Genres("Pop", "Synthpop", "A Cappella");
+
+        await importer.ImportGenreList(CancellationToken.None);
+
+        var check = _database.CreateContext();
+        var pairs = await check.GenreRelations.AsNoTracking()
+            .Select(r => r.MainGenre.Name + "/" + r.SubGenre.Name).OrderBy(n => n).ToListAsync();
+        Assert.Equal(["Phonk/Drift Phonk", "Pop/A Cappella", "Pop/Hyperpop", "Pop/Synthpop"], pairs);
+    }
+
+    [Fact]
+    public async Task Import_ShipsWithTheCanonicalList()
+    {
+        var importer = Importer(new GenresFile());
+        importer.CanonicalGenres = GenresFile.LoadCanonical;
+
+        await importer.ImportGenreList(CancellationToken.None);
+
+        var check = _database.CreateContext();
+        Assert.True(await check.GenreRelations.AnyAsync(r => r.MainGenre.Name == "Pop" && r.SubGenre.Name == "A Cappella"));
+        Assert.True(await check.GenreRelations.AnyAsync(r => r.MainGenre.Name == "Classical" && r.SubGenre.Name == "A Cappella"));
     }
 }

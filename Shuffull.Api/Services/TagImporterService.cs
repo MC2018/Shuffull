@@ -17,6 +17,11 @@ namespace Shuffull.Api.Services
         private readonly IServiceProvider _services;
         private readonly ShuffullFilesConfiguration _fileConfig;
 
+        /// <summary>
+        /// The list shipped in Shuffull.Metadata. Tests swap it out to import only the list they give.
+        /// </summary>
+        internal Func<GenresFile> CanonicalGenres { get; set; } = GenresFile.LoadCanonical;
+
         public TagImporterService(IConfiguration configuration, IServiceProvider services)
         {
             _services = services;
@@ -41,7 +46,10 @@ namespace Shuffull.Api.Services
             {
                 throw downloadResult.GetError();
             }
-            var genresFile = downloadResult.Get();
+            // The on-disk file is seeded once and then kept (Program.cs), so on its own a genre added to the canonical
+            // list in Shuffull.Metadata would never reach a running deployment. Import both: the canonical list, so a
+            // pin bump lands its genres, and the file, so local additions still count.
+            var genresFile = Merge(CanonicalGenres(), downloadResult.Get());
 
             // Add new genres
             var genresFileGenres = genresFile.MainGenres.Select(x => x.Name).Concat(genresFile.MainGenres.SelectMany(x => x.SubGenreNames));
@@ -94,6 +102,25 @@ namespace Shuffull.Api.Services
 
             await dbContext.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
+        }
+
+        /// <summary>
+        /// Every main genre in either list, each with the sub-genres either list gives it.
+        /// </summary>
+        public static GenresFile Merge(GenresFile canonical, GenresFile local)
+        {
+            var mains = new List<GenresFile.MainGenre>();
+            foreach (var main in canonical.MainGenres.Concat(local.MainGenres))
+            {
+                var existing = mains.FirstOrDefault(m => m.Name == main.Name);
+                if (existing is null)
+                {
+                    mains.Add(new GenresFile.MainGenre { Name = main.Name, SubGenreNames = [.. main.SubGenreNames.Distinct()] });
+                    continue;
+                }
+                existing.SubGenreNames = [.. existing.SubGenreNames.Concat(main.SubGenreNames).Distinct()];
+            }
+            return new GenresFile { MainGenres = mains };
         }
 
         public async Task StartAsync(CancellationToken cancellationToken)
