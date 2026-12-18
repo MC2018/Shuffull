@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
+using Microsoft.AspNetCore.WebUtilities;
 
 namespace Shuffull.Api.Services.OAuth;
 
@@ -29,7 +30,7 @@ public class OAuthCodeStore(TimeProvider timeProvider)
             }
         }
 
-        var code = Base64Url(RandomNumberGenerator.GetBytes(32));
+        var code = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
         _codes[code] = new PendingCode(userId, clientId, redirectUri, codeChallenge, now + Lifetime);
         return code;
     }
@@ -58,7 +59,7 @@ public class OAuthCodeStore(TimeProvider timeProvider)
             {
                 return null;
             }
-            var expected = Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(codeVerifier)));
+            var expected = WebEncoders.Base64UrlEncode(SHA256.HashData(Encoding.ASCII.GetBytes(codeVerifier)));
             if (!CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(expected), Encoding.ASCII.GetBytes(pending.CodeChallenge)))
             {
                 return null;
@@ -67,7 +68,4 @@ public class OAuthCodeStore(TimeProvider timeProvider)
 
         return pending.UserId;
     }
-
-    public static string Base64Url(byte[] bytes) =>
-        Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 }

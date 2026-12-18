@@ -83,9 +83,10 @@ builder.Services.AddSingleton<Shuffull.Core.Tools.TagStalenessJudge>();
 builder.Services.AddSingleton<IAuditionPromotionService, AuditionPromotionService>();
 builder.Services.AddSingleton<ISongEnrichmentService, SongEnrichmentService>();
 // Deletes a purged song's stored media (audio + album art); used by PurgedSongMediaSweepService once a tombstone's grace window has passed.
-builder.Services.AddSingleton<ISongMediaStore, SongMediaStore>();
+builder.Services.AddSingleton<SongMediaStore>();
+builder.Services.AddSingleton<ISongMediaStore>(sp => sp.GetRequiredService<SongMediaStore>());
 // Stats the same two files for GET /api/v1/songs/sizes (Shuffull#150).
-builder.Services.AddSingleton<ISongMediaSizes, SongMediaStore>();
+builder.Services.AddSingleton<ISongMediaSizes>(sp => sp.GetRequiredService<SongMediaStore>());
 builder.Services.AddHostedService<PurgedSongMediaSweepService>();
 builder.Services.AddHostedService<SongImportService>();
 builder.Services.AddHostedService<ExternalSongImporterService>();

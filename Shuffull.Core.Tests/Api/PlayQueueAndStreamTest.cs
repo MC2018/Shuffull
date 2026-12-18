@@ -77,6 +77,7 @@ public class PlayQueueAndStreamTest : IDisposable
         services.AddSingleton<TimeProvider>(_clock);
         services.AddSingleton<StreamLinks>();
         services.AddSingleton<IStreamLinks>(sp => sp.GetRequiredService<StreamLinks>());
+        services.AddSingleton(_media.Store);
         services.AddSingleton<ISongMediaSizes>(_media.Store);
         services.AddScoped<ShuffullContext>(_ => _database.CreateContext());
         services.AddValidatorsFromAssemblies([coreAssembly]);

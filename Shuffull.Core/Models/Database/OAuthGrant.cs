@@ -9,7 +9,8 @@ namespace Shuffull.Core.Models.Database;
 ///
 /// <para>Only the SHA-256 of the refresh token is kept, so a leaked table can't be replayed. A grant stops working
 /// when the user changes their password (<see cref="SecurityStamp"/> no longer matches theirs), the same rule that
-/// signs out the app's tokens. Deleting the row revokes the link; the skill then asks the user to link again.</para>
+/// signs out the app's tokens, and the next refresh after 180 days unused deletes it. Deleting the row revokes the
+/// link; the skill then asks the user to link again. There is no unlink control for users yet (Shuffull#158).</para>
 /// </summary>
 [Index(nameof(UserId))]
 [Index(nameof(RefreshTokenHash), IsUnique = true)]

@@ -51,7 +51,7 @@ public class OAuthEndpointsTest : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    private static string Challenge(string verifier) => OAuthCodeStore.Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
+    private static string Challenge(string verifier) => WebEncoders.Base64UrlEncode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
 
     private Task<ApiTestHost> StartAsync()
     {
@@ -207,7 +207,9 @@ public class OAuthEndpointsTest : IDisposable
         Assert.Equal(3600, body["expires_in"]!.GetValue<int>());
         var jwt = new JwtSecurityTokenHandler().ReadJwtToken(body["access_token"]!.GetValue<string>());
         Assert.Equal("user-1", jwt.Claims.Single(c => c.Type == JwtHelper.UserIdClaim).Value);
+        Assert.Equal(_clock.UtcNow, jwt.ValidFrom); // one clock for not-before and expiry, so a test clock works
         Assert.Equal(_clock.UtcNow.AddHours(1), jwt.ValidTo);
+        Assert.Equal(JwtHelper.PlayScope, jwt.Claims.Single(c => c.Type == JwtHelper.ScopeClaim).Value);
 
         var refreshToken = body["refresh_token"]!.GetValue<string>();
         var grant = await _database.CreateContext().OAuthGrants.SingleAsync();
@@ -314,6 +316,23 @@ public class OAuthEndpointsTest : IDisposable
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal("invalid_grant", (await JsonAsync(response))["error"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task ALinkUnusedForTheIdleLifetime_Dies_AndItsGrantIsDeleted()
+    {
+        await using var host = await StartAsync();
+        var refreshToken = (await JsonAsync(await SwapCodeAsync(host, await CodeFromSignInAsync(host))))["refresh_token"]!.GetValue<string>();
+        var refresh = new Dictionary<string, string> { ["grant_type"] = "refresh_token", ["refresh_token"] = refreshToken };
+
+        _clock.UtcNow += OAuthTokenService.IdleLifetime; // exactly at the limit: still alive, and the clock restarts
+        Assert.Equal(HttpStatusCode.OK, (await TokenAsync(host, refresh)).StatusCode);
+        _clock.UtcNow += OAuthTokenService.IdleLifetime + TimeSpan.FromSeconds(1);
+        var response = await TokenAsync(host, refresh);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("invalid_grant", (await JsonAsync(response))["error"]!.GetValue<string>());
+        Assert.Empty(await _database.CreateContext().OAuthGrants.ToListAsync());
     }
 
     [Fact]

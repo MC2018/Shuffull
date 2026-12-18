@@ -69,7 +69,8 @@ public class SongMediaStore : ISongMediaStore, ISongMediaSizes
         return new SongMediaSize(audioBytes.Value, _fileStorageService.GetFileSize(ArtPath(fileHash)) ?? 0);
     }
 
-    private string AudioPath(string fileHash, string fileExtension)
+    /// <summary>Where the song's audio file lives (it may not exist). The stream route serves it from here.</summary>
+    public string AudioPath(string fileHash, string fileExtension)
         => Path.Combine(_fileConfig.MusicRootDirectory, $"{fileHash}{fileExtension}");
 
     private string ArtPath(string fileHash)

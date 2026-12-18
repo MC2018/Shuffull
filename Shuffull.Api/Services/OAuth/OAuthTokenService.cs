@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Shuffull.Api.Tools.Authorization;
 using Shuffull.Core.Models.Database;
@@ -10,13 +11,20 @@ using Shuffull.Core.Tools;
 namespace Shuffull.Api.Services.OAuth;
 
 /// <summary>
-/// Issues the tokens a linked app holds. The access token is the same JWT the app gets, only shorter-lived (an hour),
-/// so every existing <c>[Authorize]</c> endpoint accepts it as is. The refresh token is long-lived, stored only as a
-/// hash in <see cref="OAuthGrant"/>, and stops working once the user changes their password.
+/// Issues the tokens a linked app holds. The access token is the app's JWT, but short-lived (an hour) and scoped to
+/// <see cref="JwtHelper.PlayScope"/>, so it reads the play queue and nothing else (no deletes, keeps, likes or
+/// uploads). The refresh token is stored only as a hash in <see cref="OAuthGrant"/>. It stops working once the user
+/// changes their password, or after <see cref="IdleLifetime"/> without use.
 /// </summary>
 public class OAuthTokenService(ShuffullContext context, JwtHelper jwtHelper, TimeProvider timeProvider)
 {
     public static readonly TimeSpan AccessTokenLifetime = TimeSpan.FromHours(1);
+
+    /// <summary>
+    /// A grant unused this long is dead. Alexa refreshes at least hourly while the skill is in use, so only a link the
+    /// user dropped (unlinked, disabled the skill, relinked) gets here, and its refresh token shouldn't live forever.
+    /// </summary>
+    public static readonly TimeSpan IdleLifetime = TimeSpan.FromDays(180);
 
     /// <summary>A new link: one grant row per completed sign-in.</summary>
     public async Task<OAuthTokenResponse?> IssueAsync(string userId, string clientId, CancellationToken cancellationToken)
@@ -28,7 +36,7 @@ public class OAuthTokenService(ShuffullContext context, JwtHelper jwtHelper, Tim
         }
 
         var now = timeProvider.GetUtcNow().UtcDateTime;
-        var refreshToken = OAuthCodeStore.Base64Url(RandomNumberGenerator.GetBytes(32));
+        var refreshToken = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
         context.OAuthGrants.Add(new OAuthGrant
         {
             OAuthGrantId = IdGenerator.Generate(),
@@ -45,8 +53,8 @@ public class OAuthTokenService(ShuffullContext context, JwtHelper jwtHelper, Tim
     }
 
     /// <summary>
-    /// A fresh access token for a refresh token, or null when it's unknown, belongs to another client, or the user
-    /// has changed their password since. The refresh token itself doesn't rotate: Alexa keeps using the one it has, so a
+    /// A fresh access token for a refresh token, or null when it's unknown, belongs to another client, has sat unused
+    /// for <see cref="IdleLifetime"/> (the grant is deleted then), or the user has changed their password since. The refresh token itself doesn't rotate: Alexa keeps using the one it has, so a
     /// lost response can't strand the link.
     /// </summary>
     public async Task<OAuthTokenResponse?> RefreshAsync(string? refreshToken, string clientId, CancellationToken cancellationToken)
@@ -68,6 +76,13 @@ public class OAuthTokenService(ShuffullContext context, JwtHelper jwtHelper, Tim
         }
 
         var now = timeProvider.GetUtcNow().UtcDateTime;
+        if (now - grant.LastUsedAt > IdleLifetime)
+        {
+            context.OAuthGrants.Remove(grant);
+            await context.SaveChangesAsync(cancellationToken);
+            return null;
+        }
+
         grant.LastUsedAt = now;
         await context.SaveChangesAsync(cancellationToken);
 
@@ -75,7 +90,7 @@ public class OAuthTokenService(ShuffullContext context, JwtHelper jwtHelper, Tim
     }
 
     private OAuthTokenResponse Response(User user, string refreshToken, DateTime now) => new(
-        jwtHelper.GenerateJwtToken(user, now + AccessTokenLifetime),
+        jwtHelper.GenerateJwtToken(user, now, now + AccessTokenLifetime, JwtHelper.PlayScope),
         "bearer",
         (int)AccessTokenLifetime.TotalSeconds,
         refreshToken);

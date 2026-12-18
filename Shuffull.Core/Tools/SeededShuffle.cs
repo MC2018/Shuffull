@@ -6,7 +6,8 @@ namespace Shuffull.Core.Tools;
 /// sorted first, so the order doesn't depend on how the database returned them.
 ///
 /// <para>The queue never ends: position N falls in pass <c>N / count</c>, and each pass is its own shuffle of the whole
-/// list, so every song plays once per pass. A pass never starts with the song the one before it ended on.</para>
+/// list, so every song plays once per pass. With three or more songs, a pass never starts with the song the one before it ended on;
+/// with two, the same song can play twice in a row at the seam.</para>
 ///
 /// <para>The generator is SplitMix64, written out here rather than <see cref="Random"/>, whose seeded sequence .NET
 /// doesn't promise to keep across versions: an upgrade must not reorder a queue someone is listening to.</para>

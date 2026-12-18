@@ -159,10 +159,11 @@ public class JwtTest
     }
 
     /// <summary>Runs <see cref="JwtMiddleware"/> on a request bearing <paramref name="token"/>; returns the user it attached.</summary>
-    private static async Task<User?> AuthenticateAsync(DatabaseFixture database, string token)
+    private static async Task<User?> AuthenticateAsync(DatabaseFixture database, string token, string path = "/api/v1/playlists")
     {
         var middleware = new JwtMiddleware(_ => Task.CompletedTask, CreateServices());
         var context = new DefaultHttpContext();
+        context.Request.Path = path;
         context.Request.Headers.Authorization = $"Bearer {token}";
 
         await middleware.Invoke(context, database.CreateContext());
@@ -329,5 +330,43 @@ public class JwtTest
         await database.Context.SaveChangesAsync();
 
         Assert.Equal(StatusCodes.Status401Unauthorized, await AuthorizedStatusAsync(database.CreateContext(), token));
+    }
+
+    // Shuffull#157: the Alexa skill's token reads the play queue and nothing else.
+    [Fact]
+    public async Task Middleware_AcceptsAPlayScopedToken_OnlyOnThePlayQueue()
+    {
+        using var database = new DatabaseFixture();
+        var user = await SeedUserAsync(database);
+        var token = CreateHelper().GenerateJwtToken(user, DateTime.UtcNow, DateTime.UtcNow.AddHours(1), JwtHelper.PlayScope);
+
+        Assert.Equal(user.UserId, (await AuthenticateAsync(database, token, "/api/v1/play-queue/item"))?.UserId);
+        foreach (var path in new[] { "/api/v1/playlists", "/api/v1/songs/keep", "/hubs/playback", "/api/v1/play-queue-admin", "/" })
+        {
+            Assert.Null(await AuthenticateAsync(database, token, path));
+        }
+    }
+
+    [Fact]
+    public async Task Middleware_AcceptsATokenWithAnUnknownScope_Nowhere()
+    {
+        using var database = new DatabaseFixture();
+        var user = await SeedUserAsync(database);
+        var token = CreateHelper().GenerateJwtToken(user, DateTime.UtcNow, DateTime.UtcNow.AddHours(1), "everything");
+
+        Assert.Null(await AuthenticateAsync(database, token, "/api/v1/play-queue/item"));
+        Assert.Null(await AuthenticateAsync(database, token, "/api/v1/playlists"));
+    }
+
+    [Fact]
+    public void GenerateJwtToken_TakesNotBeforeFromTheIssueTime()
+    {
+        var issuedAt = new DateTime(2020, 1, 1, 12, 0, 0, DateTimeKind.Utc); // long past: the real clock must not matter
+
+        var token = new JwtSecurityTokenHandler().ReadJwtToken(CreateHelper().GenerateJwtToken(MakeUser(), issuedAt, issuedAt.AddHours(1), null));
+
+        Assert.Equal(issuedAt, token.ValidFrom);
+        Assert.Equal(issuedAt, token.IssuedAt);
+        Assert.DoesNotContain(token.Claims, c => c.Type == JwtHelper.ScopeClaim);
     }
 }

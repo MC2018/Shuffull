@@ -14,6 +14,15 @@ public class JwtHelper
     /// <summary>The user's <see cref="User.SecurityStamp"/> when the token was issued; absent while it was null.</summary>
     public const string SecurityStampClaim = "SecurityStamp";
 
+    /// <summary>
+    /// Limits a token to a few routes (<see cref="JwtMiddleware"/> enforces it). App tokens carry none and reach every
+    /// route; a linked skill's token carries <see cref="PlayScope"/> (Shuffull#157).
+    /// </summary>
+    public const string ScopeClaim = "Scope";
+
+    /// <summary>Reads the play queue and nothing else: all a linked speaker skill needs.</summary>
+    public const string PlayScope = "play";
+
     private readonly JwtConfiguration _configuration;
 
     public JwtHelper(IServiceProvider services)
@@ -21,12 +30,22 @@ public class JwtHelper
         _configuration = JwtConfiguration.Load(services.GetRequiredService<IConfiguration>());
     }
 
-    public string GenerateJwtToken(User user, DateTime expiration)
+    public string GenerateJwtToken(User user, DateTime expiration) => GenerateJwtToken(user, null, expiration, null);
+
+    /// <summary>
+    /// A token issued at <paramref name="issuedAt"/>, so its not-before and expiry come from one clock (the library
+    /// would otherwise take not-before from the real clock). Null means now.
+    /// </summary>
+    public string GenerateJwtToken(User user, DateTime? issuedAt, DateTime expiration, string? scope)
     {
         var claims = new List<Claim> { new(UserIdClaim, user.UserId) };
         if (user.SecurityStamp != null)
         {
             claims.Add(new Claim(SecurityStampClaim, user.SecurityStamp));
+        }
+        if (scope != null)
+        {
+            claims.Add(new Claim(ScopeClaim, scope));
         }
 
         var tokenHandler = new JwtSecurityTokenHandler();
@@ -34,6 +53,8 @@ public class JwtHelper
         var tokenDescriptor = new SecurityTokenDescriptor
         {
             Subject = new ClaimsIdentity(claims),
+            NotBefore = issuedAt,
+            IssuedAt = issuedAt,
             Expires = expiration,
             SigningCredentials = new SigningCredentials(new SymmetricSecurityKey(key), SecurityAlgorithms.HmacSha256Signature)
         };

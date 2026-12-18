@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using Microsoft.AspNetCore.WebUtilities;
 using Shuffull.Api.Configuration;
 using Shuffull.Core.Services;
 
@@ -20,8 +21,6 @@ public class StreamLinks : IStreamLinks
     /// <summary>Long enough for any one song plus pause time; Alexa asks for the next link as each song nears its end.</summary>
     public static readonly TimeSpan Lifetime = TimeSpan.FromHours(2);
 
-    public const string DefaultPublicBaseUrl = "https://shuffull-api.clausius.app";
-
     private readonly byte[] _key;
     private readonly string _baseUrl;
     private readonly TimeProvider _timeProvider;
@@ -30,10 +29,7 @@ public class StreamLinks : IStreamLinks
     {
         var secret = JwtConfiguration.Load(configuration).Secret;
         _key = HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret), Encoding.UTF8.GetBytes("shuffull/stream-link/v1"));
-        // Configured, not read off the request: the API sits behind Cloudflare with no forwarded-headers setup, so
-        // the request looks like plain http to the container, and speakers only play https.
-        var baseUrl = configuration["Shuffull:PublicBaseUrl"];
-        _baseUrl = (string.IsNullOrWhiteSpace(baseUrl) ? DefaultPublicBaseUrl : baseUrl).TrimEnd('/');
+        _baseUrl = PublicSiteConfiguration.Load(configuration).PublicBaseUrl;
         _timeProvider = timeProvider;
     }
 
@@ -60,6 +56,6 @@ public class StreamLinks : IStreamLinks
     private string Sign(string songId, long exp)
     {
         var mac = HMACSHA256.HashData(_key, Encoding.UTF8.GetBytes($"{songId}\n{exp.ToString(CultureInfo.InvariantCulture)}"));
-        return Convert.ToBase64String(mac).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        return WebEncoders.Base64UrlEncode(mac);
     }
 }

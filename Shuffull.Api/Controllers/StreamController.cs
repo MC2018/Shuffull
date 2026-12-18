@@ -1,9 +1,10 @@
+using MediatR;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.StaticFiles;
-using Microsoft.EntityFrameworkCore;
-using Shuffull.Api.Configuration;
+using Nut.Results;
+using Shuffull.Api.Extensions;
 using Shuffull.Api.Services;
-using Shuffull.Core.Persistence;
+using Shuffull.Core.Features.Songs.GetSongMediaFile;
 
 namespace Shuffull.Api.Controllers;
 
@@ -14,11 +15,11 @@ namespace Shuffull.Api.Controllers;
 /// </summary>
 [ApiController]
 [Route("api/v1/stream")]
-public class StreamController(ShuffullContext context, StreamLinks streamLinks, IConfiguration configuration) : ControllerBase
+public class StreamController(IMediator mediator, StreamLinks streamLinks, SongMediaStore mediaStore) : ControllerBase
 {
     private static readonly FileExtensionContentTypeProvider ContentTypes = new();
 
-    /// <summary>A missing, wrong or expired signature is a 403; a song that's gone is a 404.</summary>
+    /// <summary>A missing, wrong or expired signature is a 403; a song or file that's gone is a 404.</summary>
     [HttpGet("{songId}")]
     public async Task<IActionResult> Get(string songId, [FromQuery] long exp, [FromQuery] string? sig,
         CancellationToken cancellationToken)
@@ -31,19 +32,14 @@ public class StreamController(ShuffullContext context, StreamLinks streamLinks, 
             return StatusCode(StatusCodes.Status403Forbidden);
         }
 
-        var song = await context.Songs
-            .AsNoTracking()
-            .Where(s => s.SongId == songId)
-            .Select(s => new { s.FileHash, s.FileExtension })
-            .FirstOrDefaultAsync(cancellationToken);
-        if (song is null || string.IsNullOrEmpty(song.FileHash))
+        var file = await mediator.Send(new GetSongMediaFileQuery(songId), cancellationToken);
+        if (file.IsError)
         {
-            return NotFound();
+            return this.ToActionResult(file);
         }
 
-        var files = configuration.GetSection(ShuffullFilesConfiguration.FilesConfigurationSection).Get<ShuffullFilesConfiguration>()
-            ?? throw new InvalidOperationException("Files configuration is not set.");
-        var path = Path.GetFullPath(Path.Combine(files.MusicRootDirectory, $"{song.FileHash}{song.FileExtension}"));
+        var (fileHash, fileExtension) = file.Get();
+        var path = Path.GetFullPath(mediaStore.AudioPath(fileHash, fileExtension));
         if (!System.IO.File.Exists(path))
         {
             return NotFound();
