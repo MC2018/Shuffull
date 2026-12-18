@@ -34,6 +34,7 @@ using Shuffull.Core.Features.Listens.GetListenStats;
 using Shuffull.Core.Features.Listens.GetRecap;
 using Shuffull.Core.Features.Listens.RecordListens;
 using Shuffull.Core.Features.Playback.GetPlaybackSessions;
+using Shuffull.Core.Features.PlayQueue.GetPlayQueueItem;
 using Shuffull.Core.Features.Playlists.CreatePlaylist;
 using Shuffull.Core.Features.Playlists.GetPlaylists;
 using Shuffull.Core.Features.Playlists.GetUserPlaylists;
@@ -299,6 +300,19 @@ public class ApiContractGoldenFilesTest
                 new SongListenStats("song-sparse", Plays: 1, Skips: 0, AverageSecondsListened: 12, CompletionPercent: null,
                     LastPlayed: V2, RecentQuickSkips: 0, MaybeDrop: false),
             ]),
+        // GET /api/v1/play-queue/item. One song of the Alexa skill's stateless shuffle (Shuffull#157).
+        ["play-queue-item"] = new PlayQueueItem(
+            PlaylistId: "playlist-full",
+            SourceName: "Classic Christmas Jam",
+            Seed: 1734567890,
+            Position: 3,
+            Count: 42,
+            SongId: "song-full",
+            Name: "Everybody Wants You",
+            Artists: ["Billy Squier"],
+            AlbumArtUrl: "https://shuffull-api.clausius.app/albumart/hash-full.jpg",
+            StreamUrl: "https://shuffull-api.clausius.app/api/v1/stream/song-full?exp=1766145600&sig=c2lnbmF0dXJl",
+            StreamExpiresAt: V2),
         // GET /api/v1/recap/{year}. The yearly recap (ShuffullApp#116): months and the heatmap are in the asked zone.
         ["recap"] = new GetRecapResponse(
             Year: 2026,

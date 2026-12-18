@@ -45,6 +45,7 @@ request bodies, when the API stops binding them.
 | `song-requests-ack-response` | `POST /api/v1/song-requests/ack` | funnel (YoutubeFunnel#21) |
 | `song-requests-search` | `GET /api/v1/song-requests/search` | app |
 | `capabilities` | `GET /api/v1/capabilities` | app |
+| `play-queue-item` | `GET /api/v1/play-queue/item` | Alexa skill (Shuffull#157; ShuffullAlexa tests its client against a copy) |
 | `songs-tags` | `POST /api/v1/songs/{id}/tags` (request body) | funnel sends |
 | `youtube-ratings-ack` | `POST /api/v1/youtube-ratings/ack` (request body) | funnel sends |
 | `songs-pending-tags-holds` | `POST /api/v1/songs/pending-tags/holds` (request body) | funnel sends |

@@ -1,6 +1,7 @@
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.FileProviders;
 using NLog.Web;
 using Shuffull.Api.Configuration;
@@ -94,6 +95,15 @@ builder.Services.AddHostedService<ExternalSongImporterService>();
 // assumes one API instance. The prune drops sessions untouched for 30 days.
 builder.Services.AddPlaybackChannel();
 builder.Services.AddHostedService<PlaybackSessionPruneService>();
+
+// --- Alexa skill (Shuffull#157) ------------------------------------------------------------------
+// Account linking (/oauth/authorize, /oauth/token) for clients listed under OAuth:Clients (env only; none = off),
+// and the signed, short-lived song links speakers stream from (/api/v1/stream). Codes live in memory: one instance.
+builder.Services.TryAddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<Shuffull.Api.Services.OAuth.OAuthCodeStore>();
+builder.Services.AddScoped<Shuffull.Api.Services.OAuth.OAuthTokenService>();
+builder.Services.AddSingleton<StreamLinks>();
+builder.Services.AddSingleton<IStreamLinks>(sp => sp.GetRequiredService<StreamLinks>());
 
 // --- Song request search -----------------------------------------------------------------------
 // Relays the app's song search to the producer (Shuffull#58). Off, with no outbound call, until
