@@ -133,6 +133,9 @@ public class PlayQueueAndStreamTest : IDisposable
         return played;
     }
 
+    private static List<string> Ids(JsonNode? list, string field) =>
+        list!.AsArray().Select(item => item![field]!.GetValue<string>()).ToList();
+
     private DateTime? LastPlayed(string userId, string songId)
     {
         using var context = _database.CreateContext();
@@ -338,9 +341,6 @@ public class PlayQueueAndStreamTest : IDisposable
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.Client.GetAsync("api/v1/play-queue/catalog")).StatusCode);
     }
-
-    private static List<string> Ids(JsonNode? list, string field) =>
-        list!.AsArray().Select(item => item![field]!.GetValue<string>()).ToList();
 
     [Fact]
     public async Task AnEmptySource_IsNotFound()
