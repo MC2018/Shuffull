@@ -18,6 +18,13 @@ namespace Shuffull.Api.Migrations
                 nullable: false,
                 defaultValue: 0);
 
+            migrationBuilder.AddColumn<int>(
+                name: "ImageHandOuts",
+                table: "Artists",
+                type: "integer",
+                nullable: false,
+                defaultValue: 0);
+
             migrationBuilder.AddColumn<string>(
                 name: "ImageHash",
                 table: "Artists",
@@ -71,6 +78,10 @@ namespace Shuffull.Api.Migrations
 
             migrationBuilder.DropColumn(
                 name: "ImageAttempts",
+                table: "Artists");
+
+            migrationBuilder.DropColumn(
+                name: "ImageHandOuts",
                 table: "Artists");
 
             migrationBuilder.DropColumn(

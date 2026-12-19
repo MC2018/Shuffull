@@ -80,7 +80,7 @@ public class ProducerKeyTest : IDisposable
         mediator.Setup(m => m.Send(It.IsAny<GetPendingArtistImagesQuery>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Result.Ok(new PendingArtistImagesResponse([], 0)));
         mediator.Setup(m => m.Send(It.IsAny<SetArtistImageCommand>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Result.Ok(new SetArtistImageResponse("artist-1", SetArtistImageResponse.NoneFoundOutcome, null, null)));
+            .ReturnsAsync(Result.Ok(new SetArtistImageResponse("artist-1", SetArtistImageResponse.NoneFound, null, null)));
         services.AddSingleton(mediator.Object);
 
         services.AddScoped<ShuffullContext>(_ => _database.CreateContext());

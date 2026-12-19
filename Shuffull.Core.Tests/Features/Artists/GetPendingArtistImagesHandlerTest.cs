@@ -116,7 +116,7 @@ public class GetPendingArtistImagesHandlerTest : IDisposable
         await context.SaveChangesAsync();
 
         Assert.Single((await HandleAsync()).Artists);
-        Assert.Equal(Now + GetPendingArtistImagesHandler.HandOutLease, await NextAttemptAsync("a"));
+        Assert.Equal(Now + GetPendingArtistImagesHandler.FirstLease, await NextAttemptAsync("a"));
 
         // Within the hour it sits out, but still counts as remaining.
         var during = await HandleAtAsync(Now.AddMinutes(30));
@@ -125,6 +125,54 @@ public class GetPendingArtistImagesHandlerTest : IDisposable
 
         // Unreported after the hour, it comes back.
         Assert.Single((await HandleAtAsync(Now.AddHours(1))).Artists);
+    }
+
+    [Fact]
+    public async Task EachUnreportedHandOut_DoublesTheLease_UpToADay()
+    {
+        var context = _database.Context;
+        context.AddArtist("a");
+        context.AddSong("s1", artistIds: ["a"]);
+        await context.SaveChangesAsync();
+
+        var at = Now;
+        var leases = new List<TimeSpan>();
+        for (var i = 0; i < 7; i++)
+        {
+            Assert.Single((await HandleAtAsync(at)).Artists);
+            var next = (await NextAttemptAsync("a"))!.Value;
+            leases.Add(next - at);
+            at = next;
+        }
+
+        Assert.Equal(
+            [1, 2, 4, 8, 16, 24, 24],
+            leases.Select(l => l.TotalHours));
+    }
+
+    [Fact]
+    public async Task AnArtistHandedOutWithoutAReport_SinksBelowFreshOnes()
+    {
+        var context = _database.Context;
+        // More kept songs would put it first, but it has failed twice.
+        context.AddArtist("failing", handOuts: 2);
+        context.AddArtist("fresh");
+        context.AddSong("s1", artistIds: ["failing", "fresh"]);
+        context.AddSong("s2", artistIds: ["failing"]);
+        await context.SaveChangesAsync();
+
+        Assert.Equal(["fresh", "failing"], (await HandleAsync()).Artists.Select(a => a.ArtistId));
+    }
+
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(2, 2)]
+    [InlineData(5, 16)]
+    [InlineData(6, 24)]
+    [InlineData(40, 24)]
+    public void LeaseFor_Doubles_AndCaps(int handOuts, int hours)
+    {
+        Assert.Equal(TimeSpan.FromHours(hours), GetPendingArtistImagesHandler.LeaseFor(handOuts));
     }
 
     [Fact]

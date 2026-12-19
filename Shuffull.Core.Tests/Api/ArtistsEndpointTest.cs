@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using System.Net;
 using System.Net.Http.Headers;
 using Microsoft.EntityFrameworkCore;
@@ -40,7 +41,7 @@ public sealed class ArtistsEndpointTest : IDisposable
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["Shuffull:Files:AlbumArtDirectory"] = _root })
             .Build();
-        services.AddSingleton<IArtistArtStore>(new ArtistArtStore(configuration, new LocalFileStorageService()));
+        services.AddSingleton<IArtistArtStore>(new ArtistArtStore(configuration, new LocalFileStorageService(), NullLogger<ArtistArtStore>.Instance));
     }, signedInAs);
 
     private async Task SeedAsync()
@@ -79,7 +80,7 @@ public sealed class ArtistsEndpointTest : IDisposable
         Assert.Equal(
             """{"artists":[{"artistId":"artist-1","name":"Artist artist-1","songs":[{"songId":"song-1","name":"Song song-1","externalSongId":"video-1"}]}],"remaining":1}""",
             await response.Content.ReadAsStringAsync());
-        Assert.Equal(ProducerEndpointsHost.Now + GetPendingArtistImagesHandler.HandOutLease, (await ReloadAsync()).NextImageAttemptAt);
+        Assert.Equal(ProducerEndpointsHost.Now + GetPendingArtistImagesHandler.FirstLease, (await ReloadAsync()).NextImageAttemptAt);
     }
 
     [Fact]

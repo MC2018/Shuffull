@@ -72,7 +72,7 @@ public class ArtistImagesPostgresTest : IAsyncLifetime
 
         await using var check = Database.CreateContext();
         var leased = await check.Artists.AsNoTracking()
-            .Where(a => a.NextImageAttemptAt == Now + GetPendingArtistImagesHandler.HandOutLease)
+            .Where(a => a.NextImageAttemptAt == Now + GetPendingArtistImagesHandler.FirstLease)
             .Select(a => a.ArtistId).OrderBy(id => id).ToListAsync();
         Assert.Equal(["a-two-songs", "b-one-song"], leased);
         Assert.Equal(Now.AddDays(3), (await check.Artists.AsNoTracking().SingleAsync(a => a.ArtistId == "c-backing-off")).NextImageAttemptAt);

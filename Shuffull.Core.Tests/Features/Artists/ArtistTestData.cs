@@ -9,7 +9,7 @@ internal static class ArtistTestData
     public static readonly DateTime OldVersion = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
     public static Artist AddArtist(this ShuffullContext context, string id, string? imageHash = null,
-        int attempts = 0, DateTime? nextAttempt = null, DateTime? version = null)
+        int attempts = 0, DateTime? nextAttempt = null, DateTime? version = null, int handOuts = 0)
     {
         var artist = new Artist
         {
@@ -17,6 +17,7 @@ internal static class ArtistTestData
             Name = $"Artist {id}",
             ImageHash = imageHash,
             ImageAttempts = attempts,
+            ImageHandOuts = handOuts,
             NextImageAttemptAt = nextAttempt,
             Version = version ?? OldVersion,
         };

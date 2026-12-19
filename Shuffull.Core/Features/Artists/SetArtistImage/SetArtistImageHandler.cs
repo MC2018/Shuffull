@@ -43,14 +43,21 @@ public class SetArtistImageHandler(ShuffullContext context, IArtistArtStore artS
             }
 
             artist.ImageAttempts++;
+            artist.ImageHandOuts = 0;
             artist.NextImageAttemptAt = now + Backoff(artist.ImageAttempts);
             artist.ImageSource = source;
             await context.SaveChangesAsync(cancellationToken);
             return Result.Ok(new SetArtistImageResponse(
-                artist.ArtistId, SetArtistImageResponse.NoneFoundOutcome, null, artist.NextImageAttemptAt));
+                artist.ArtistId, SetArtistImageResponse.NoneFound, null, artist.NextImageAttemptAt));
         }
 
-        var saved = await artStore.SaveAsync(request.Image!, cancellationToken);
+        // The validator demands an image when NoneFound is false; this guards a caller that skips the pipeline.
+        if (request.Image is not { Length: > 0 } image)
+        {
+            return Result.Error<SetArtistImageResponse>(new KindedError(ErrorKind.Invalid, "Send an image or noneFound."));
+        }
+
+        var saved = await artStore.SaveAsync(image, cancellationToken);
         if (saved.IsError)
         {
             return Result.Error<SetArtistImageResponse>(saved.GetError());
@@ -59,6 +66,7 @@ public class SetArtistImageHandler(ShuffullContext context, IArtistArtStore artS
         artist.ImageHash = saved.Get();
         artist.ImageSource = source;
         artist.ImageAttempts = 0;
+        artist.ImageHandOuts = 0;
         artist.NextImageAttemptAt = null;
         // Drives the app's artist sync.
         artist.Version = now;

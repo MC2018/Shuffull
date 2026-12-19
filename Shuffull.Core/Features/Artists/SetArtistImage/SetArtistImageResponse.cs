@@ -8,6 +8,6 @@ namespace Shuffull.Core.Features.Artists.SetArtistImage;
 public record SetArtistImageResponse(string ArtistId, string Outcome, string? ImageHash, DateTime? NextAttemptAt)
 {
     public const string Stored = "stored";
-    public const string NoneFoundOutcome = "noneFound";
+    public const string NoneFound = "noneFound";
     public const string Kept = "kept";
 }

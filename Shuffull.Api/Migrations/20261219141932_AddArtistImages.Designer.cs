@@ -65,6 +65,9 @@ namespace Shuffull.Api.Migrations
                     b.Property<int>("ImageAttempts")
                         .HasColumnType("integer");
 
+                    b.Property<int>("ImageHandOuts")
+                        .HasColumnType("integer");
+
                     b.Property<string>("ImageHash")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");

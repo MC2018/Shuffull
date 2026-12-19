@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
@@ -31,10 +31,12 @@ namespace Shuffull.Core.Models.Database
         public string? ImageSource { get; set; }
 
         // Backoff for the producer's photo queue (GetPendingArtistImages). ImageAttempts counts "none found" reports
-        // since the last photo, and the queue skips the artist until NextImageAttemptAt. A hand-out also pushes
-        // NextImageAttemptAt out a little, so an artist the producer never reports on can't hold the head of the
-        // queue. Neither touches Version: clients don't sync them.
+        // since the last photo, and the queue skips the artist until NextImageAttemptAt. ImageHandOuts counts hand-outs
+        // since the last report: each one pushes NextImageAttemptAt out twice as far (up to a day), so an artist the
+        // producer never reports on can't hold the head of the queue. None of these touch Version: clients don't
+        // sync them.
         public int ImageAttempts { get; set; }
+        public int ImageHandOuts { get; set; }
         public DateTime? NextImageAttemptAt { get; set; }
 
         // Last-modified timestamp: the cursor of the app's artist sync (GET /api/v1/artists/changed). Bumped when the

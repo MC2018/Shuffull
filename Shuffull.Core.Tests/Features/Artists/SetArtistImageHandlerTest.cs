@@ -43,16 +43,16 @@ public class SetArtistImageHandlerTest : IDisposable
     private async Task<Artist> ReloadAsync(string id = "a") =>
         await _database.CreateContext().Artists.AsNoTracking().SingleAsync(a => a.ArtistId == id);
 
-    private async Task SeedAsync(string? imageHash = null, int attempts = 0, DateTime? nextAttempt = null)
+    private async Task SeedAsync(string? imageHash = null, int attempts = 0, DateTime? nextAttempt = null, int handOuts = 0)
     {
-        _database.Context.AddArtist("a", imageHash, attempts, nextAttempt);
+        _database.Context.AddArtist("a", imageHash, attempts, nextAttempt, handOuts: handOuts);
         await _database.Context.SaveChangesAsync();
     }
 
     [Fact]
     public async Task APhoto_IsStored_ResetsTheBackoff_AndBumpsVersion()
     {
-        await SeedAsync(attempts: 2, nextAttempt: Now.AddHours(1));
+        await SeedAsync(attempts: 2, nextAttempt: Now.AddHours(1), handOuts: 3);
 
         var result = await HandleAsync(new SetArtistImageCommand("a", " deezer ", false, Photo));
 
@@ -62,6 +62,7 @@ public class SetArtistImageHandlerTest : IDisposable
         Assert.Equal("new-hash", artist.ImageHash);
         Assert.Equal("deezer", artist.ImageSource);
         Assert.Equal(0, artist.ImageAttempts);
+        Assert.Equal(0, artist.ImageHandOuts);
         Assert.Null(artist.NextImageAttemptAt);
         Assert.Equal(Now, artist.Version);
     }
@@ -80,13 +81,15 @@ public class SetArtistImageHandlerTest : IDisposable
     [Fact]
     public async Task NoneFound_BacksOffSevenDays_ThenThirty_WithoutAVersionBump()
     {
-        await SeedAsync();
+        await SeedAsync(handOuts: 3);
 
         var first = await HandleAsync(new SetArtistImageCommand("a", "deezer,wikipedia", true, null));
 
-        Assert.Equal(new SetArtistImageResponse("a", SetArtistImageResponse.NoneFoundOutcome, null, Now.AddDays(7)), first.Get());
+        Assert.Equal(new SetArtistImageResponse("a", SetArtistImageResponse.NoneFound, null, Now.AddDays(7)), first.Get());
         var artist = await ReloadAsync();
         Assert.Equal(1, artist.ImageAttempts);
+        // A report resets the hand-out lease ladder.
+        Assert.Equal(0, artist.ImageHandOuts);
         Assert.Equal(Now.AddDays(7), artist.NextImageAttemptAt);
         Assert.Equal("deezer,wikipedia", artist.ImageSource);
         Assert.Null(artist.ImageHash);
@@ -112,6 +115,17 @@ public class SetArtistImageHandlerTest : IDisposable
         Assert.Equal("old-hash", artist.ImageHash);
         Assert.Equal(0, artist.ImageAttempts);
         Assert.Null(artist.NextImageAttemptAt);
+    }
+
+    [Fact]
+    public async Task NoImageAndNoNoneFound_IsInvalid_WithoutThePipeline()
+    {
+        await SeedAsync();
+
+        var result = await HandleAsync(new SetArtistImageCommand("a", "deezer", false, null));
+
+        Assert.Equal(ErrorKind.Invalid, Assert.IsType<KindedError>(result.GetError()).Kind);
+        Assert.Empty(_store.Saved);
     }
 
     [Fact]

@@ -637,7 +637,7 @@ public class ApiContractGoldenFilesTest
         // "noneFound" with nextAttemptAt, or "kept" (a none-found for an artist that already has a photo).
         ["artists-image"] = new SetArtistImageResponse(
             "artist-1", SetArtistImageResponse.Stored, "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", null),
-        ["artists-image-none-found"] = new SetArtistImageResponse("artist-2", SetArtistImageResponse.NoneFoundOutcome, null, V2),
+        ["artists-image-none-found"] = new SetArtistImageResponse("artist-2", SetArtistImageResponse.NoneFound, null, V2),
         // PUT /api/v1/artists/{artistId}/image — a REQUEST: the multipart `details` part, read with Newtonsoft (see
         // NewtonsoftBound). The photo, if any, is the `image` part.
         ["artists-image-details"] = new SetArtistImageDetails("deezer,wikipedia", NoneFound: true),
