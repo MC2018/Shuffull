@@ -37,6 +37,7 @@ using Shuffull.Core.Features.Listens.RecordListens;
 using Shuffull.Core.Features.Playback.GetPlaybackSessions;
 using Shuffull.Core.Features.PlayQueue;
 using Shuffull.Core.Features.PlayQueue.DescribePlayQueueSource;
+using Shuffull.Core.Features.PlayQueue.GetPlayQueueCatalog;
 using Shuffull.Core.Features.Playlists.CreatePlaylist;
 using Shuffull.Core.Features.Playlists.GetPlaylists;
 using Shuffull.Core.Features.Playlists.GetUserPlaylists;
@@ -318,6 +319,14 @@ public class ApiContractGoldenFilesTest
         // GET /api/v1/play-queue/source?source=: a check before playback that counts no play. Art only for a song.
         ["play-queue-source"] = new PlayQueueSourceInfo("song:song-full", "Everybody Wants You",
             "https://shuffull-api.clausius.app/albumart/hash-full.jpg"),
+        // GET /api/v1/play-queue/catalog: what the Alexa skill's catalogs name (Shuffull#162). Songs are the library the
+        // shuffle plays, with the caller's like status as a number.
+        ["play-queue-catalog"] = new PlayQueueCatalog(
+            [new PlayQueueCatalogPlaylist("playlist-1", "Classic Christmas Jam", V1, IsExploratory: false),
+             new PlayQueueCatalogPlaylist("playlist-2", "Auditions 12/19", V2, IsExploratory: true)],
+            [new PlayQueueCatalogGenreJam("jam-full", "Bing Jam", V1)],
+            [new PlayQueueCatalogSong("song-full", "Everybody Wants You", ["Billy Squier"], V1, LikeStatus.Love),
+             new PlayQueueCatalogSong("song-sparse", "Untitled", [], V2, LikeStatus.Neutral)]),
         // GET /api/v1/recap/{year}. The yearly recap (ShuffullApp#116): months and the heatmap are in the asked zone.
         ["recap"] = new GetRecapResponse(
             Year: 2026,

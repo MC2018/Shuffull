@@ -133,6 +133,9 @@ public class PlayQueueAndStreamTest : IDisposable
         return played;
     }
 
+    private static List<string> Ids(JsonNode? list, string field) =>
+        list!.AsArray().Select(item => item![field]!.GetValue<string>()).ToList();
+
     private DateTime? LastPlayed(string userId, string songId)
     {
         using var context = _database.CreateContext();
@@ -295,6 +298,48 @@ public class PlayQueueAndStreamTest : IDisposable
         Assert.Null(library!["name"]);
         Assert.Equal(T0.AddDays(-3), LastPlayed("alice", "liked"));
         Assert.Null(LastPlayed("alice", "fresh"));
+    }
+
+    [Fact]
+    public async Task TheCatalog_NamesMyPlaylistsJamsAndLibrary_WithMyLikes_AndCountsNoPlay()
+    {
+        // Shuffull#162: what the skill's catalog sync job uploads to Alexa.
+        _database.Context.Playlists.Add(new Playlist
+        {
+            PlaylistId = "audition-mix", UserId = "alice", Name = "Auditions 12/19", Version = T0, IsExploratory = true,
+        });
+        _database.Context.Songs.Add(new Song
+        {
+            SongId = "audition", Name = "Song audition", FileHash = "hash-audition", FileExtension = ".mp3", Version = T0,
+            Exploratory = true,
+        });
+        await _database.Context.SaveChangesAsync();
+        await using var host = await StartAsync(_alice);
+
+        var catalog = await host.Client.GetFromJsonAsync<JsonNode>("api/v1/play-queue/catalog");
+
+        Assert.Equal(["audition-mix", "xmas"], Ids(catalog!["playlists"], "playlistId"));
+        Assert.True(catalog["playlists"]![0]!["isExploratory"]!.GetValue<bool>());
+        Assert.Equal("Classic Christmas Jam", catalog["playlists"]![1]!["name"]!.GetValue<string>());
+        Assert.Equal(["bing-jam"], Ids(catalog["genreJams"], "genreJamId"));
+        Assert.Equal("Bing Jam", catalog["genreJams"]![0]!["name"]!.GetValue<string>());
+        // The library the shuffle plays: every song on the server, less the audition and Alice's dislike.
+        Assert.Equal(["bobs", "fresh", "liked", "plain"], Ids(catalog["songs"], "songId"));
+        var liked = catalog["songs"]![2]!;
+        Assert.Equal("Song liked", liked["name"]!.GetValue<string>());
+        Assert.Equal(["Bing"], liked["artists"]!.AsArray().Select(a => a!.GetValue<string>()).ToList());
+        Assert.Equal((int)LikeStatus.Like, liked["likeStatus"]!.GetValue<int>());
+        // Bob's play record isn't Alice's like.
+        Assert.Equal((int)LikeStatus.Neutral, catalog["songs"]![0]!["likeStatus"]!.GetValue<int>());
+        Assert.Null(LastPlayed("alice", "fresh"));
+    }
+
+    [Fact]
+    public async Task TheCatalog_NeedsASignIn()
+    {
+        await using var anonymous = await StartAsync(null);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.Client.GetAsync("api/v1/play-queue/catalog")).StatusCode);
     }
 
     [Fact]

@@ -47,6 +47,7 @@ request bodies, when the API stops binding them.
 | `capabilities` | `GET /api/v1/capabilities` | app |
 | `play-queue-item` | `POST /api/v1/play-queue/next`, `GET /api/v1/play-queue/previous`, `GET /api/v1/play-queue/songs/{songId}` | Alexa skill (Shuffull#157) |
 | `play-queue-source` | `GET /api/v1/play-queue/source` | Alexa skill (Shuffull#157) |
+| `play-queue-catalog` | `GET /api/v1/play-queue/catalog` | Alexa skill's catalog sync (Shuffull#162) |
 | `songs-tags` | `POST /api/v1/songs/{id}/tags` (request body) | funnel sends |
 | `youtube-ratings-ack` | `POST /api/v1/youtube-ratings/ack` (request body) | funnel sends |
 | `songs-pending-tags-holds` | `POST /api/v1/songs/pending-tags/holds` (request body) | funnel sends |

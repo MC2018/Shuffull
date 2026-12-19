@@ -2,12 +2,14 @@ namespace Shuffull.Api.Configuration;
 
 /// <summary>
 /// The apps allowed to link a Shuffull account through <c>/oauth/authorize</c> and <c>/oauth/token</c> (Shuffull#157).
-/// Today that is only the Alexa skill. No clients configured means account linking is off: every request is refused
-/// as an unknown client.
+/// Today that is the Alexa skill (client 0) and the skill's catalog sync job (client 1, Shuffull#162). Both get
+/// play-scoped tokens. No clients configured means account linking is off: every request is refused as an unknown
+/// client.
 ///
 /// <para>Set through env, never in appsettings (this repo is public):
-/// <c>OAuth__Clients__0__ClientId</c>, <c>OAuth__Clients__0__ClientSecret</c> and one
-/// <c>OAuth__Clients__0__RedirectUris__N</c> per redirect URL the Alexa console lists under account linking.</para>
+/// <c>OAuth__Clients__N__ClientId</c>, <c>OAuth__Clients__N__ClientSecret</c> and one
+/// <c>OAuth__Clients__N__RedirectUris__M</c> per redirect URL the client may use (for the skill, the list the Alexa
+/// console shows under account linking).</para>
 /// </summary>
 public class OAuthConfiguration
 {

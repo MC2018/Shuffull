@@ -128,6 +128,12 @@ services:
       - OAuth__Clients__0__RedirectUris__0=${ALEXA_REDIRECT_URI_0:-}
       - OAuth__Clients__0__RedirectUris__1=${ALEXA_REDIRECT_URI_1:-}
       - OAuth__Clients__0__RedirectUris__2=${ALEXA_REDIRECT_URI_2:-}
+      # The skill's catalog sync job (Shuffull#162) signs in as its own client, once, through a loopback redirect, then
+      # refreshes to read /api/v1/play-queue/catalog. Off while either id or secret is empty.
+      - OAuth__Clients__1__ClientId=${ALEXA_CATALOG_CLIENT_ID:-}
+      - OAuth__Clients__1__ClientSecret=${ALEXA_CATALOG_CLIENT_SECRET:-}
+      - OAuth__Clients__1__Name=Custom Shuffler catalog sync
+      - OAuth__Clients__1__RedirectUris__0=${ALEXA_CATALOG_REDIRECT_URI:-}
       - Shuffull__PublicBaseUrl=${SHUFFULL_PUBLIC_BASE_URL:-https://shuffull-api.clausius.app}
     volumes:
       # Each generated folder is its own bind mount. Point SHUFFULL_*_DIR at dedicated
