@@ -59,13 +59,35 @@ namespace Shuffull.Api.Migrations
                     b.Property<string>("ArtistId")
                         .HasColumnType("text");
 
+                    b.Property<int>("ImageAttempts")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ImageHandOuts")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ImageHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("ImageSource")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<DateTime?>("NextImageAttemptAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("Version")
+                        .HasColumnType("timestamp with time zone");
+
                     b.HasKey("ArtistId");
 
                     b.HasIndex("Name");
+
+                    b.HasIndex("Version");
 
                     b.ToTable("Artists");
                 });

@@ -75,6 +75,8 @@ services:
       - Shuffull__Files__ManualSongImportDirectory=/data/manual_imports
       - Shuffull__Files__SavedAiResponsesDirectory=/data/ai_responses
       - Shuffull__Files__AlbumArtDirectory=/data/album_art
+      # Artist photos (/artistart) default to /data/album_art/artists, inside the album art mount; set
+      # Shuffull__Files__ArtistArtDirectory to keep them elsewhere.
       - Shuffull__Files__GenresFile=/data/genres/genres.json
       # ── AI (re-tagging). The producer tags songs at import, so the site only needs AI for the RETAG
       # endpoints: an audition Keep re-tags with the weak model, a like/upgrade with the strong one. The

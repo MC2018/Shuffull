@@ -133,6 +133,68 @@ public class ImageManipulatorTest
         Assert.True(result.IsError);
     }
 
+    [Fact]
+    public void ToArtistArtJpeg_CropsTheCentreSquare_At512()
+    {
+        // 300x100: red | green | blue thirds. The centre square is the green third.
+        using var source = new SKBitmap(300, 100, SKColorType.Rgba8888, SKAlphaType.Opaque);
+        using (var canvas = new SKCanvas(source))
+        {
+            canvas.DrawRect(SKRect.Create(0, 0, 100, 100), new SKPaint { Color = SKColors.Red });
+            canvas.DrawRect(SKRect.Create(100, 0, 100, 100), new SKPaint { Color = SKColors.Lime });
+            canvas.DrawRect(SKRect.Create(200, 0, 100, 100), new SKPaint { Color = SKColors.Blue });
+        }
+
+        using var art = DecodeJpeg(ImageManipulator.ToArtistArtJpeg(Png(source), 512).Get());
+
+        Assert.Equal(512, art.Width);
+        Assert.Equal(512, art.Height);
+        foreach (var (x, y) in new[] { (5, 5), (256, 256), (506, 506) })
+        {
+            var pixel = art.GetPixel(x, y);
+            Assert.True(pixel.Green > 200 && pixel.Red < 60 && pixel.Blue < 60, $"({x},{y}) is {pixel}");
+        }
+    }
+
+    [Fact]
+    public void ToArtistArtJpeg_ALargeJpeg_IsScaledDown()
+    {
+        using var source = Solid(4000, 3000, SKColors.Red);
+        using var data = source.Encode(SKEncodedImageFormat.Jpeg, 90);
+
+        using var art = DecodeJpeg(ImageManipulator.ToArtistArtJpeg(data.ToArray(), 512).Get());
+
+        Assert.Equal(512, art.Width);
+        Assert.True(art.GetPixel(256, 256).Red > 200);
+    }
+
+    [Fact]
+    public void ToArtistArtJpeg_AHugeCanvas_IsRefusedBeforeDecoding()
+    {
+        // A PNG can't decode at a smaller size, so this would need over 100 MB.
+        using var source = new SKBitmap(6000, 5000, SKColorType.Gray8, SKAlphaType.Opaque);
+        source.Erase(SKColors.Black);
+
+        var result = ImageManipulator.ToArtistArtJpeg(Png(source), 512);
+
+        Assert.True(result.IsError);
+        Assert.Contains("too large", result.GetError().Message);
+    }
+
+    [Fact]
+    public void ToArtistArtJpeg_UndecodableData_ReturnsError()
+    {
+        var result = ImageManipulator.ToArtistArtJpeg("not an image"u8.ToArray(), 512);
+
+        Assert.True(result.IsError);
+    }
+
+    private static byte[] Png(SKBitmap bitmap)
+    {
+        using var data = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+        return data.ToArray();
+    }
+
     private static SKBitmap DecodeJpeg(byte[] bytes)
     {
         using var codec = SKCodec.Create(new MemoryStream(bytes));

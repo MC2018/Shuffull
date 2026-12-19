@@ -46,6 +46,74 @@ namespace Shuffull.Api.Tools
             }
         }
 
+        /// <summary>
+        /// Crops an artist photo to its centre square, scales it to <paramref name="resolution"/> and encodes it as JPEG,
+        /// at album art's quality. Cropped rather than padded like album art: photos are rarely square, and the app shows
+        /// them in a circle, where black bars would show.
+        /// </summary>
+        public static Result<byte[]> ToArtistArtJpeg(byte[] imageBytes, int resolution)
+        {
+            using var codec = SKCodec.Create(new MemoryStream(imageBytes));
+            if (codec == null)
+            {
+                return Result.Error<byte[]>("The artist photo could not be decoded.");
+            }
+
+            // Decode no larger than needed: a JPEG decodes straight to 1/2, 1/4 or 1/8 size, so a camera original
+            // doesn't take hundreds of MB on a box with no swap. A format that can't (PNG) decodes full size, so a
+            // small file that claims a huge canvas is refused before anything is allocated.
+            var shortSide = Math.Min(codec.Info.Width, codec.Info.Height);
+            var scaled = shortSide > resolution
+                ? codec.GetScaledDimensions((float)resolution / shortSide)
+                : codec.Info.Size;
+            if ((long)scaled.Width * scaled.Height > MaxDecodedPixels)
+            {
+                return Result.Error<byte[]>(
+                    $"The artist photo is too large to decode ({codec.Info.Width}x{codec.Info.Height}). Send a smaller one.");
+            }
+
+            using var decoded = Decode(codec, scaled);
+            if (decoded == null)
+            {
+                return Result.Error<byte[]>("The artist photo could not be decoded.");
+            }
+
+            using var art = CropToSquare(decoded, resolution);
+            using var jpeg = art.Encode(SKEncodedImageFormat.Jpeg, AlbumArtJpegQuality);
+            return jpeg == null
+                ? Result.Error<byte[]>("The artist photo could not be encoded as JPEG.")
+                : Result.Ok(jpeg.ToArray());
+        }
+
+        /// <summary>The most pixels an artist photo may decode to: 25 million, about 100 MB as RGBA.</summary>
+        public const long MaxDecodedPixels = 25_000_000;
+
+        private static SKBitmap? Decode(SKCodec codec, SKSizeI size)
+        {
+            var info = new SKImageInfo(size.Width, size.Height, SKImageInfo.PlatformColorType, SKAlphaType.Premul);
+            var bitmap = new SKBitmap(info);
+            var result = codec.GetPixels(info, bitmap.GetPixels());
+            // A truncated file still decodes what it holds; the rest is left blank, as SKBitmap.Decode does.
+            if (result is SKCodecResult.Success or SKCodecResult.IncompleteInput)
+            {
+                return bitmap;
+            }
+            bitmap.Dispose();
+            return null;
+        }
+
+        /// <summary>The centre square of <paramref name="image"/>, scaled to <paramref name="size"/>, on black.</summary>
+        public static SKBitmap CropToSquare(SKBitmap image, int size)
+        {
+            var side = Math.Min(image.Width, image.Height);
+            var sourceRect = SKRect.Create((image.Width - side) / 2, (image.Height - side) / 2, side, side);
+            var finalImage = GenerateDefaultImage(size, size);
+            using var source = SKImage.FromBitmap(image);
+            using var canvas = new SKCanvas(finalImage);
+            canvas.DrawImage(source, sourceRect, SKRect.Create(0, 0, size, size), Sampling);
+            return finalImage;
+        }
+
         public static SKBitmap ResizeWithPadding(SKBitmap image, int targetWidth, int targetHeight)
         {
             // Calculate aspect-ratio-preserving resize dimensions

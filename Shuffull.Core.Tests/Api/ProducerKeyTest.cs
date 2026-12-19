@@ -10,6 +10,8 @@ using Shuffull.Api.Services.FileStorage;
 using Shuffull.Api.Tools.Authorization;
 using Shuffull.Core.Alerts;
 using Shuffull.Core.Errors;
+using Shuffull.Core.Features.Artists.GetPendingArtistImages;
+using Shuffull.Core.Features.Artists.SetArtistImage;
 using Shuffull.Core.Features.Replacements.GetSongReplacementQueue;
 using Shuffull.Core.Features.SongRequests.AckSongRequests;
 using Shuffull.Core.Features.SongRequests.GetSongRequestQueue;
@@ -75,6 +77,10 @@ public class ProducerKeyTest : IDisposable
             .ReturnsAsync(Result.Ok<IReadOnlyList<SongReplacementDto>>([]));
         mediator.Setup(m => m.Send(It.IsAny<UpdateSongLyricsCommand>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Result.Error<UpdateSongLyricsResponse>(ResultErrors.NotFound("No song found for external id 'no-such-video'.")));
+        mediator.Setup(m => m.Send(It.IsAny<GetPendingArtistImagesQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Ok(new PendingArtistImagesResponse([], 0)));
+        mediator.Setup(m => m.Send(It.IsAny<SetArtistImageCommand>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Ok(new SetArtistImageResponse("artist-1", SetArtistImageResponse.NoneFound, null, null)));
         services.AddSingleton(mediator.Object);
 
         services.AddScoped<ShuffullContext>(_ => _database.CreateContext());
@@ -125,6 +131,12 @@ public class ProducerKeyTest : IDisposable
         },
         { "song request queue", HttpMethod.Get, "api/v1/song-requests?status=Pending", () => null, HttpStatusCode.OK },
         { "song request ack", HttpMethod.Post, "api/v1/song-requests/ack", () => Json("[]"), HttpStatusCode.OK },
+        { "pending artist images", HttpMethod.Get, "api/v1/artists/pending-images?limit=25", () => null, HttpStatusCode.OK },
+        {
+            "artist image", HttpMethod.Put, "api/v1/artists/artist-1/image",
+            () => new MultipartFormDataContent { { new StringContent("""{"source":"deezer","noneFound":true}"""), "details" } },
+            HttpStatusCode.OK
+        },
     };
 
     private static HttpRequestMessage Request(HttpMethod method, string path, HttpContent? content, string? key)

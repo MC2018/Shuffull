@@ -26,7 +26,11 @@ public static class ProducerEndpointsHost
     public static readonly DateTime Now = new(2026, 11, 13, 12, 0, 0, DateTimeKind.Utc);
 
     public static Task<ApiTestHost> StartAsync(DatabaseFixture database, IHealthSignals signals, User? signedInAs = null,
-        params IInterceptor[] interceptors) => ApiTestHost.StartAsync(services =>
+        params IInterceptor[] interceptors) => StartAsync(database, signals, _ => { }, signedInAs, interceptors);
+
+    /// <param name="configure">Adds services an endpoint needs beyond the pipeline, e.g. a file store.</param>
+    public static Task<ApiTestHost> StartAsync(DatabaseFixture database, IHealthSignals signals,
+        Action<IServiceCollection> configure, User? signedInAs = null, params IInterceptor[] interceptors) => ApiTestHost.StartAsync(services =>
     {
         var coreAssembly = typeof(ValidationBehavior<,>).Assembly;
         services.AddSingleton<IConfiguration>(new ConfigurationBuilder()
@@ -41,6 +45,7 @@ public static class ProducerEndpointsHost
             cfg.RegisterServicesFromAssemblies(coreAssembly);
             cfg.AddOpenBehavior(typeof(ValidationBehavior<,>));
         });
+        configure(services);
     }, signedInAs);
 
     /// <summary>A request the way the funnel sends it: the shared secret in the header, a JSON body if any.</summary>

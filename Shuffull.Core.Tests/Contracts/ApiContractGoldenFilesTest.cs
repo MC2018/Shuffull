@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Nut.Results;
+using Shuffull.Api.Commands.Artists.SetArtistImage;
 using Shuffull.Api.Commands.Devices.CheckInDevice;
 using Shuffull.Api.Commands.GenreJams.SaveGenreJam;
 using Shuffull.Api.Commands.Listens.RecordListens;
@@ -28,6 +29,9 @@ using Shuffull.Api.Configuration;
 using Shuffull.Api.Controllers;
 using Shuffull.Api.Extensions;
 using Shuffull.Api.Services.SourceSearch;
+using Shuffull.Core.Features.Artists.GetArtistsChanged;
+using Shuffull.Core.Features.Artists.GetPendingArtistImages;
+using Shuffull.Core.Features.Artists.SetArtistImage;
 using Shuffull.Core.Features.Capabilities.GetCapabilities;
 using Shuffull.Core.Features.GenreJams.GetGenreJams;
 using Shuffull.Core.Features.GenreJams.SaveGenreJam;
@@ -616,6 +620,27 @@ public class ApiContractGoldenFilesTest
         // GET /api/v1/song-merges?afterDate=&afterId= — every merge, paged on (version, loserSongId). Devices swap the
         // loser's id for the survivor's (ShuffullApp#220).
         ["song-merges"] = new GetSongMergesResponse([new SongMergeDto("song-sparse", "song-full", V2, V2)], EndOfList: true),
+        // GET /api/v1/artists/changed?afterDate=&afterId= — every artist, paged on (version, artistId), with the photo
+        // at /artistart/<imageHash>.jpg (shuffull-workspace#183). imageHash is null until one is found.
+        ["artists-changed"] = new GetArtistsChangedResponse(
+            [new ArtistDto("artist-1", "Billy Squier", "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", V2),
+             new ArtistDto("artist-2", "Burnard", null, V2)],
+            EndOfList: true),
+        // GET /api/v1/artists/pending-images?limit= — producer: artists still without a photo, each with some of its
+        // songs for the wrong-person check. remaining counts every artist without one, backing off or not.
+        ["artists-pending-images"] = new PendingArtistImagesResponse(
+            [new PendingArtistImage("artist-1", "Billy Squier",
+                [new PendingArtistImageSong("song-full", "Everybody Wants You", "dQw4w9WgXcQ"),
+                 new PendingArtistImageSong("song-sparse", "The Stroke", null)])],
+            Remaining: 12),
+        // PUT /api/v1/artists/{artistId}/image — producer: the answer to a photo upload. outcome is "stored", or
+        // "noneFound" with nextAttemptAt, or "kept" (a none-found for an artist that already has a photo).
+        ["artists-image"] = new SetArtistImageResponse(
+            "artist-1", SetArtistImageResponse.Stored, "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", null),
+        ["artists-image-none-found"] = new SetArtistImageResponse("artist-2", SetArtistImageResponse.NoneFound, null, V2),
+        // PUT /api/v1/artists/{artistId}/image — a REQUEST: the multipart `details` part, read with Newtonsoft (see
+        // NewtonsoftBound). The photo, if any, is the `image` part.
+        ["artists-image-details"] = new SetArtistImageDetails("deezer,wikipedia", NoneFound: true),
     };
 
     /// <summary>
@@ -663,7 +688,7 @@ public class ApiContractGoldenFilesTest
     [
         // The funnel's.
         "songs-tags", "youtube-ratings-ack", "songs-pending-tags-holds", "song-imports-details", "song-lyrics",
-        "song-requests-ack", "source-search",
+        "song-requests-ack", "source-search", "artists-image-details",
         // The app's.
         "listens-request", "users-authenticate-request", "users-me-password-request", "songs-list-request",
         "playlists-list-request", "user-songs-create", "user-songs-last-played", "user-songs-like", "songs-update",
@@ -680,10 +705,10 @@ public class ApiContractGoldenFilesTest
     private static readonly HashSet<string> CamelCaseOnly = ["playback-session-request"];
 
     /// <summary>
-    /// Requests the API reads with Newtonsoft rather than MVC's System.Text.Json binder: SongImportsController takes
-    /// the import <c>details</c> as a form string and deserializes it itself, with Newtonsoft's defaults.
+    /// Requests the API reads with Newtonsoft rather than MVC's System.Text.Json binder: SongImportsController and
+    /// ArtistsController take <c>details</c> as a form string and deserialize it themselves, with Newtonsoft's defaults.
     /// </summary>
-    private static readonly HashSet<string> NewtonsoftBound = ["song-imports-details"];
+    private static readonly HashSet<string> NewtonsoftBound = ["song-imports-details", "artists-image-details"];
 
     /// <summary>Answers the API reads with an HTTP client's own options rather than MVC's binder.</summary>
     private static readonly Dictionary<string, JsonSerializerOptions> ClientBound = new()
