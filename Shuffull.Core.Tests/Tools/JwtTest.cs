@@ -341,6 +341,7 @@ public class JwtTest
         var token = CreateHelper().GenerateJwtToken(user, DateTime.UtcNow, DateTime.UtcNow.AddHours(1), JwtHelper.PlayScope);
 
         Assert.Equal(user.UserId, (await AuthenticateAsync(database, token, "/api/v1/play-queue/next"))?.UserId);
+        Assert.Equal(user.UserId, (await AuthenticateAsync(database, token, "/api/v1/play-queue/catalog"))?.UserId);
         foreach (var path in new[] { "/api/v1/playlists", "/api/v1/songs/keep", "/hubs/playback", "/api/v1/play-queue-admin", "/" })
         {
             Assert.Null(await AuthenticateAsync(database, token, path));

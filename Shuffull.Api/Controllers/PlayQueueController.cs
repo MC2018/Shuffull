@@ -4,6 +4,7 @@ using Shuffull.Api.Commands.PlayQueue.PickNextSong;
 using Shuffull.Api.Extensions;
 using Shuffull.Api.Tools.Authorization;
 using Shuffull.Core.Features.PlayQueue.DescribePlayQueueSource;
+using Shuffull.Core.Features.PlayQueue.GetPlayQueueCatalog;
 using Shuffull.Core.Features.PlayQueue.GetPlayQueueSong;
 using Shuffull.Core.Features.PlayQueue.GetPreviousSong;
 using Shuffull.Core.Features.PlayQueue.PickNextSong;
@@ -32,6 +33,15 @@ public class PlayQueueController(IMediator mediator) : ControllerBase
     public async Task<IActionResult> Source([FromCurrentUser] User user, [FromQuery] string? source,
         CancellationToken cancellationToken)
         => this.ToActionResult(await mediator.Send(new DescribePlayQueueSourceQuery(user.UserId, source ?? ""), cancellationToken));
+
+    /// <summary>
+    /// The names the skill's catalogs hold: the caller's playlists and Genre Jams, and every song the library shuffle
+    /// can play (Shuffull#162). The catalog sync job reads this with its play-scoped token. Counts no play.
+    /// </summary>
+    [HttpGet("catalog")]
+    [Authorize]
+    public async Task<IActionResult> Catalog([FromCurrentUser] User user, CancellationToken cancellationToken)
+        => this.ToActionResult(await mediator.Send(new GetPlayQueueCatalogQuery(user.UserId), cancellationToken));
 
     /// <summary>
     /// Picks the next song after <see cref="NextSongRequest.AfterSongId"/> (none: the first) and counts it as played,
