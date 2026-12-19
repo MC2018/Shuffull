@@ -87,6 +87,7 @@ builder.Services.AddSingleton<SongMediaStore>();
 builder.Services.AddSingleton<ISongMediaStore>(sp => sp.GetRequiredService<SongMediaStore>());
 // Stats the same two files for GET /api/v1/songs/sizes (Shuffull#150).
 builder.Services.AddSingleton<ISongMediaSizes>(sp => sp.GetRequiredService<SongMediaStore>());
+builder.Services.AddSingleton<IArtistArtStore, ArtistArtStore>();
 builder.Services.AddHostedService<PurgedSongMediaSweepService>();
 builder.Services.AddHostedService<SongImportService>();
 builder.Services.AddHostedService<ExternalSongImporterService>();
@@ -177,6 +178,7 @@ Directory.CreateDirectory(filesConfig.SongImportDirectory);
 Directory.CreateDirectory(filesConfig.ExternalSongImportDirectory);
 Directory.CreateDirectory(filesConfig.SavedAiResponsesDirectory);
 Directory.CreateDirectory(filesConfig.AlbumArtDirectory);
+Directory.CreateDirectory(filesConfig.ResolvedArtistArtDirectory);
 
 if (!File.Exists(filesConfig.GenresFile))
 {
@@ -199,6 +201,12 @@ app.UseStaticFiles(new StaticFileOptions
 {
     FileProvider = new PhysicalFileProvider(filesConfig.AlbumArtDirectory),
     RequestPath = "/albumart"
+});
+// Artist photos (shuffull-workspace#183), named by content hash like album art.
+app.UseStaticFiles(new StaticFileOptions
+{
+    FileProvider = new PhysicalFileProvider(filesConfig.ResolvedArtistArtDirectory),
+    RequestPath = "/artistart"
 });
 
 app.UseRouting();

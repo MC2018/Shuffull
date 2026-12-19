@@ -31,6 +31,7 @@ request bodies, when the API stops binding them.
 | `song-duplicate-reports-resolve` | `POST /api/v1/song-duplicate-reports/resolve` (curator) | app (ShuffullApp#221) |
 | `songs-merge` | `POST /api/v1/songs/merge` (curator) | app (ShuffullApp#221) |
 | `song-merges` | `GET /api/v1/song-merges` | app (ShuffullApp#220) |
+| `artists-changed` | `GET /api/v1/artists/changed` | app (ShuffullApp#252) |
 | `songs-retag` | `POST /api/v1/songs/retag` | app |
 | `songs-retag-stale` | `POST /api/v1/songs/retag-stale` | app |
 | `tags` | `GET /api/v1/tags` | app |
@@ -56,6 +57,10 @@ request bodies, when the API stops binding them.
 | `source-search-request` | `GET /api/source-search` on the funnel's web-api: the request the API sends (method, path and query, key header; the key is a placeholder) | funnel receives (YoutubeFunnel#21) |
 | `song-imports-details` | `POST /api/v1/song-imports` (the multipart `details` part, read with Newtonsoft) | funnel sends |
 | `song-lyrics` | `PUT /api/v1/song-lyrics` (request body) | funnel sends |
+| `artists-pending-images` | `GET /api/v1/artists/pending-images` | funnel (YoutubeFunnel#127) |
+| `artists-image` | `PUT /api/v1/artists/{id}/image`, a photo stored | funnel (YoutubeFunnel#127) |
+| `artists-image-none-found` | `PUT /api/v1/artists/{id}/image`, none found | funnel (YoutubeFunnel#127) |
+| `artists-image-details` | `PUT /api/v1/artists/{id}/image` (the multipart `details` part, read with Newtonsoft; the photo is the `image` part) | funnel sends (YoutubeFunnel#127) |
 | `listens-request` | `POST /api/v1/listens` (request body) | app sends (ShuffullApp#57) |
 | `users-authenticate-request` | `POST /api/v1/users/authenticate` and `POST /api/v1/users` (request body) | app sends |
 | `users-me-password-request` | `POST /api/v1/users/me/password` (request body; the response is `users-authenticate`) | app sends (ShuffullApp#158) |
