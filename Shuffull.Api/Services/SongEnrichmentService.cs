@@ -182,6 +182,8 @@ public partial class SongEnrichmentService : ISongEnrichmentService
         song.Heaviness = other.Heaviness;
         song.TagModel = modelName;
         song.TagRevision = SiteTagRevision;
+        // BuildLyricsContext gave the model the song's lyrics exactly when it has lyric text.
+        song.TaggedWithLyrics = song.HasLyricsText();
         song.ResetTagAttempts();
         // Enriching an exploratory song promotes it: it now has real tags, so it's no longer provisional (and
         // won't be purged if its audition playlist is later deleted).

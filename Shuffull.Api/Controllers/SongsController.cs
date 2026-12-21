@@ -203,7 +203,7 @@ public class SongsController : ControllerBase
         [FromBody] ApplySongTagsRequest request,
         CancellationToken cancellationToken)
         => this.ToActionResult(
-            await _mediator.Send(new ApplySongTagsCommand(songId, request.Tags, request.TagModel, request.TagRevision), cancellationToken));
+            await _mediator.Send(new ApplySongTagsCommand(songId, request.Tags, request.TagModel, request.TagRevision, request.TaggedWithLyrics), cancellationToken));
 
     /// <summary>
     /// Curator-only: re-tag a bounded batch of stale songs (TagModel weaker than the current strong model).

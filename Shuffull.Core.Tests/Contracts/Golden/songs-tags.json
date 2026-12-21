@@ -19,5 +19,6 @@
     ]
   },
   "tagModel": "gpt-5.6-terra",
-  "tagRevision": 3
+  "tagRevision": 3,
+  "taggedWithLyrics": true
 }

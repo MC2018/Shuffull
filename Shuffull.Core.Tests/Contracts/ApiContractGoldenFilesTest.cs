@@ -435,7 +435,8 @@ public class ApiContractGoldenFilesTest
                 Heaviness: 6,
                 Themes: ["Rebellion"]),
             TagModel: "gpt-5.6-terra",
-            TagRevision: 3),
+            TagRevision: 3,
+            TaggedWithLyrics: true),
         // POST /api/v1/songs/pending-tags/holds — a REQUEST body: the songs the funnel held for an AI batch.
         ["songs-pending-tags-holds"] = new HoldTagSongsRequest(["song-full", "song-sparse"]),
         // POST /api/v1/song-imports — a REQUEST: the multipart `details` part, every field set. The controller reads it

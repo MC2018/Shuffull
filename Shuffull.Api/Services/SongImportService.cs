@@ -319,6 +319,7 @@ public partial class SongImportService : BackgroundService
                         ? songImport.TagModel
                         : (tags.Count > 0 ? _selfTagModelName : null),
                     TagRevision = ImportedTagRevision(songImport),
+                    TaggedWithLyrics = ImportedTaggedWithLyrics(songImport, tags.Count > 0, lyrics),
                     MeasuredBpm = songImport.MeasuredBpm,
                     LoudnessRangeLu = songImport.LoudnessRangeLu,
                     CrestFactorDb = songImport.CrestFactorDb,
@@ -414,6 +415,21 @@ public partial class SongImportService : BackgroundService
     /// </summary>
     internal static int ImportedTagRevision(SongImport songImport) =>
         string.IsNullOrWhiteSpace(songImport.GeneratedTagsJson) ? 0 : songImport.TagRevision;
+
+    /// <summary>
+    /// Whether an import's tags were made with its lyrics (<see cref="Song.TaggedWithLyrics"/>). The producer tags at
+    /// export with the lyrics it holds then, and ships those same lyrics, so its tags saw lyrics exactly when the
+    /// import carries lyric text. Tags generated here never see lyrics. No tags, unknown. So a funnel song exported
+    /// before its lyrics were found is re-tagged once they are delivered (Shuffull#166).
+    /// </summary>
+    internal static bool? ImportedTaggedWithLyrics(SongImport songImport, bool hasTags, SongLyrics? lyrics)
+    {
+        if (!string.IsNullOrWhiteSpace(songImport.GeneratedTagsJson))
+        {
+            return Song.HasLyricsText(lyrics?.Plain, lyrics?.Synced, lyrics?.Instrumental ?? false);
+        }
+        return hasTags ? false : null;
+    }
 
     /// <summary>The producer's "liked on the source" flag as the user's initial like sentiment.</summary>
     internal static LikeStatus ImportedLikeStatus(SongImport songImport) =>
@@ -763,6 +779,7 @@ public partial class SongImportService : BackgroundService
             // sees the current model/inputs (and so they don't go stale against the new audio).
             song.TagModel = songImport.TagModel;
             song.TagRevision = ImportedTagRevision(songImport);
+            song.TaggedWithLyrics = ImportedTaggedWithLyrics(songImport, wantedTags.Count > 0, lyrics);
             song.ResetTagAttempts();
             song.MeasuredBpm = songImport.MeasuredBpm;
             song.LoudnessRangeLu = songImport.LoudnessRangeLu;

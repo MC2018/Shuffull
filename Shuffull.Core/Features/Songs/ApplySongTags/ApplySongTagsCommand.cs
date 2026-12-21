@@ -16,6 +16,10 @@ namespace Shuffull.Core.Features.Songs.ApplySongTags;
 /// <para><see cref="TagRevision"/> is the prompt revision the tags came from (Shuffull.Metadata TagRevision). 0 from a
 /// producer that predates revisions, which leaves the song due for a re-score.</para>
 ///
+/// <para><see cref="TaggedWithLyrics"/> says whether the model was given the song's lyrics. Null from a producer that
+/// predates it. Stored as sent, and it is what lets a song tagged before its lyrics arrived be re-tagged once they do
+/// (Shuffull#166).</para>
+///
 /// <para>This writes tags, BPM/heaviness, <c>TagModel</c> and <c>TagRevision</c> only. Name and artists are untouched, so a curator's
 /// identity corrections survive a re-tag.</para>
 /// </summary>
@@ -23,6 +27,7 @@ public record ApplySongTagsCommand(
     string SongId,
     GeneratedSongTags Tags,
     string TagModel,
-    int TagRevision = 0) : IRequest<Result<ApplySongTagsResponse>>;
+    int TagRevision = 0,
+    bool? TaggedWithLyrics = null) : IRequest<Result<ApplySongTagsResponse>>;
 
 public record ApplySongTagsResponse(string SongId, int TagCount, string TagModel);

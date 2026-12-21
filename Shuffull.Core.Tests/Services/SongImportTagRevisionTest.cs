@@ -59,4 +59,31 @@ public class SongImportTagRevisionTest : IDisposable
 
         Assert.Equal(0, SongImportService.ImportedTagRevision(import));
     }
+
+    [Theory]
+    [InlineData("Tanssii ja laulaa", null, false, true)]        // the producer tagged with the lyrics it shipped
+    [InlineData(null, "[00:12.00] Tanssii ja laulaa", false, true)]
+    [InlineData(null, null, false, false)]                      // exported before its lyrics were found
+    [InlineData(" ", null, false, false)]
+    [InlineData("Tanssii ja laulaa", null, true, false)]        // instrumental: no lyrics to wait for
+    public void ImportedTaggedWithLyrics_ProducerTags_FollowTheLyricsTheyShipWith(string? plain, string? synced,
+                                                                                bool instrumental, bool expected)
+    {
+        // Shuffull#166: false here is what puts the song back in the queue once its lyrics are delivered.
+        var import = new SongImport { GeneratedTagsJson = "{}" };
+
+        Assert.Equal(expected, SongImportService.ImportedTaggedWithLyrics(
+            import, hasTags: true, new SongLyrics(synced, plain, instrumental, "test")));
+    }
+
+    [Theory]
+    [InlineData(true, false)]   // generated here, and the site's import prompt never sees lyrics
+    [InlineData(false, null)]   // no tags at all: nothing to say about them
+    public void ImportedTaggedWithLyrics_WithoutProducerTags(bool hasTags, bool? expected)
+    {
+        var import = new SongImport { GeneratedTagsJson = null };
+
+        Assert.Equal(expected, SongImportService.ImportedTaggedWithLyrics(
+            import, hasTags, new SongLyrics(null, "Tanssii ja laulaa", false, "test")));
+    }
 }

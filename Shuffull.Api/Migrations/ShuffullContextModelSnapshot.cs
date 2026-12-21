@@ -457,6 +457,9 @@ namespace Shuffull.Api.Migrations
                     b.Property<int>("TagRevision")
                         .HasColumnType("integer");
 
+                    b.Property<bool?>("TaggedWithLyrics")
+                        .HasColumnType("boolean");
+
                     b.Property<DateTime>("Version")
                         .HasColumnType("timestamp with time zone");
 

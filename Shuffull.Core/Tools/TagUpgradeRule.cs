@@ -5,8 +5,8 @@ using Shuffull.Metadata.Tools;
 namespace Shuffull.Core.Tools;
 
 /// <summary>
-/// The one answer to "would tags from this model be an upgrade on this song?", by model strength or by prompt
-/// revision. The producer's work queue
+/// The one answer to "would tags from this model be an upgrade on this song?", by model strength, by prompt
+/// revision, or by lyrics the last tagger never saw. The producer's work queue
 /// (GetPendingTagSongs) asks it with the tier's target model, and the write-back (ApplySongTags) asks it with the
 /// model that actually ran. They used to differ: the write only checked locked songs, so a funnel running a
 /// weaker model than the site's tier target had every write accepted, left the song still behind, and got it
@@ -57,5 +57,35 @@ public static class TagUpgradeRule
         song.TagModel != null
         && !song.MetadataLocked
         && revision > song.TagRevision
+        && strengths.GetStrength(model) >= strengths.GetStrength(song.TagModel);
+
+    /// <summary>
+    /// SQL form of "tagged before its lyrics arrived": machine tags known to come from a model that had no lyrics,
+    /// on a song that has lyric text now (<see cref="Song.HasLyricsText()"/>). Re-tagged once with a model no weaker
+    /// than the one that tagged it, like a re-score. Only an explicit false counts: null is a song tagged before
+    /// anyone recorded it, and guessing would re-bill the whole library. Curator-locked songs are left alone, as
+    /// for <see cref="IsBehindRevision"/>. Shuffull#166.
+    /// </summary>
+    public static Expression<Func<Song, bool>> IsMissingLyrics() =>
+        s => s.TagModel != null
+            && !s.MetadataLocked
+            && s.TaggedWithLyrics == false
+            && !s.LyricsInstrumental
+            && ((s.PlainLyrics != null && s.PlainLyrics.Trim() != "")
+                || (s.SyncedLyrics != null && s.SyncedLyrics.Trim() != ""));
+
+    /// <summary>
+    /// Write-time form of <see cref="IsMissingLyrics"/>: the producer says it had the lyrics this time
+    /// (<paramref name="taggedWithLyrics"/>), from a model at least as strong and a prompt revision no older. Same
+    /// strength is fine, because the lyrics are the upgrade. A producer that doesn't say gets no lyrics re-tag, so
+    /// a write from a build without the field can't clear the song's place in the queue by mistake.
+    /// </summary>
+    public static bool WouldAddLyrics(Song song, string? model, int revision, bool? taggedWithLyrics, ModelStrengths strengths) =>
+        song.TagModel != null
+        && !song.MetadataLocked
+        && song.TaggedWithLyrics == false
+        && taggedWithLyrics == true
+        && song.HasLyricsText()
+        && revision >= song.TagRevision
         && strengths.GetStrength(model) >= strengths.GetStrength(song.TagModel);
 }
