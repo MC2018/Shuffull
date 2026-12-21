@@ -80,14 +80,14 @@ public class ApplySongTagsHandlerTest : IDisposable
     }
 
     [Theory]
-    [InlineData(null, "weak-model", "Tanssii ja laulaa")]   // a producer that doesn't say
-    [InlineData(false, "weak-model", "Tanssii ja laulaa")]  // it didn't have them either
-    [InlineData(true, "weak-model", null)]                  // the lyrics were taken off since the hand-out
-    public async Task LyricsRetag_IsRefused(bool? sentWithLyrics, string model, string? songLyrics)
+    [InlineData(null, "Tanssii ja laulaa")]   // a producer that doesn't say
+    [InlineData(false, "Tanssii ja laulaa")]  // it didn't have them either
+    [InlineData(true, null)]                  // the lyrics were taken off since the hand-out
+    public async Task LyricsRetag_IsRefused(bool? sentWithLyrics, string? songLyrics)
     {
         var song = await SeedAsync(tagModel: "weak-model", taggedWithLyrics: false, plainLyrics: songLyrics);
 
-        Assert.True((await RunAsync(song.SongId, Tags("Electronic"), model, taggedWithLyrics: sentWithLyrics)).IsError);
+        Assert.True((await RunAsync(song.SongId, Tags("Electronic"), "weak-model", taggedWithLyrics: sentWithLyrics)).IsError);
         Assert.False((await ReloadAsync(song.SongId)).TaggedWithLyrics);
     }
 

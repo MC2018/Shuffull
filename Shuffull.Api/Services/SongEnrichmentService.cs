@@ -182,7 +182,9 @@ public partial class SongEnrichmentService : ISongEnrichmentService
         song.Heaviness = other.Heaviness;
         song.TagModel = modelName;
         song.TagRevision = SiteTagRevision;
-        // BuildLyricsContext gave the model the song's lyrics exactly when it has lyric text.
+        // Presence-based, like the pending-tags query (TagUpgradeRule.IsMissingLyrics), so the two always agree.
+        // BuildLyricsContext strips LRC brackets, so synced lyrics that are only timestamps or [ar:] tags count as
+        // lyrics here although the prompt got none; rare, and it only means that song is not offered again.
         song.TaggedWithLyrics = song.HasLyricsText();
         song.ResetTagAttempts();
         // Enriching an exploratory song promotes it: it now has real tags, so it's no longer provisional (and

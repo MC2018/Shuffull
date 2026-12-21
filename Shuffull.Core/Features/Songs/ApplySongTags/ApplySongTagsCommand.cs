@@ -20,8 +20,8 @@ namespace Shuffull.Core.Features.Songs.ApplySongTags;
 /// predates it. Stored as sent, and it is what lets a song tagged before its lyrics arrived be re-tagged once they do
 /// (Shuffull#166).</para>
 ///
-/// <para>This writes tags, BPM/heaviness, <c>TagModel</c> and <c>TagRevision</c> only. Name and artists are untouched, so a curator's
-/// identity corrections survive a re-tag.</para>
+/// <para>This writes tags, BPM/heaviness, <c>TagModel</c>, <c>TagRevision</c> and <c>TaggedWithLyrics</c> only. Name and
+/// artists are untouched, so a curator's identity corrections survive a re-tag.</para>
 /// </summary>
 public record ApplySongTagsCommand(
     string SongId,

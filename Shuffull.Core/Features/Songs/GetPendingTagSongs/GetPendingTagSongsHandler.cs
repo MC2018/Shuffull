@@ -133,6 +133,9 @@ public class GetPendingTagSongsHandler(
             .Where(s => rescorable.Contains(s.TagModel!.ToLower()))
             .Select(s => s.SongId);
         // Tagged before its lyrics arrived: re-tagged once on the same terms as a re-score (Shuffull#166).
+        // DEPLOY THE FUNNEL FIRST (YoutubeFunnel#131). Only a producer that sends taggedWithLyrics can finish these:
+        // an older one re-tags at the same model and revision without saying, the write is refused, and the song
+        // comes back every hour ahead of the revision re-scores.
         var lyricsIds = candidates
             .Where(_ => rescoreEnabled)
             .Where(TagUpgradeRule.IsMissingLyrics())

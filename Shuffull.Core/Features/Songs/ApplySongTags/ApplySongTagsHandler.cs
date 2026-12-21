@@ -35,12 +35,11 @@ public class ApplySongTagsHandler(ShuffullContext context, ModelStrengths modelS
 
         // Only a genuine upgrade is written, by the same rules the work query hands songs out by: a stronger model,
         // a newer prompt revision from a model no weaker than the current one, or lyrics the last tagger never saw
-        // (Shuffull#166). Checked
-        // here as well because the producer polls and writes independently: a song can be curated or re-tagged
-        // in the window between, and the write is the last point that can still refuse. It also refuses a
-        // producer whose model is no stronger than the song's, rather than rewriting the same song and bumping
-        // its Version on every cycle (Shuffull#40). A refused song keeps its TagAttempts, so the queue keeps
-        // backing it off.
+        // (Shuffull#166). Checked here as well because the producer polls and writes independently: a song can be
+        // curated or re-tagged in the window between, and the write is the last point that can still refuse. It
+        // also refuses a producer whose model is no stronger than the song's, rather than rewriting the same song
+        // and bumping its Version on every cycle (Shuffull#40). A refused song keeps its TagAttempts, so the queue
+        // keeps backing it off.
         if (!TagUpgradeRule.WouldUpgrade(song, request.TagModel, modelStrengths)
             && !TagUpgradeRule.WouldRescore(song, request.TagModel, request.TagRevision, modelStrengths)
             && !TagUpgradeRule.WouldAddLyrics(song, request.TagModel, request.TagRevision, request.TaggedWithLyrics, modelStrengths))
