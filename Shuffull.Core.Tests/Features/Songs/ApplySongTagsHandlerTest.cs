@@ -38,7 +38,8 @@ public class ApplySongTagsHandlerTest : IDisposable
         => new([.. genres], [], ["English"], "2010s", ["Energetic"], 7, null);
 
     private async Task<Song> SeedAsync(string? tagModel = null, bool locked = false, string name = "Original Name",
-                                       int tagRevision = TagRevision.Current)
+                                       int tagRevision = TagRevision.Current, bool? taggedWithLyrics = null,
+                                       string? plainLyrics = null)
     {
         var song = new Song
         {
@@ -48,6 +49,8 @@ public class ApplySongTagsHandlerTest : IDisposable
             FileHash = IdGenerator.Generate(),
             TagModel = tagModel,
             TagRevision = tagRevision,
+            TaggedWithLyrics = taggedWithLyrics,
+            PlainLyrics = plainLyrics,
             MetadataLocked = locked,
             Version = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
         };
@@ -57,9 +60,68 @@ public class ApplySongTagsHandlerTest : IDisposable
     }
 
     private Task<Result<ApplySongTagsResponse>> RunAsync(string songId, GeneratedSongTags tags, string model,
-                                                         int tagRevision = TagRevision.Current)
+                                                         int tagRevision = TagRevision.Current,
+                                                         bool? taggedWithLyrics = null)
         => new ApplySongTagsHandler(_database.Context, Strengths())
-            .Handle(new ApplySongTagsCommand(songId, tags, model, tagRevision), CancellationToken.None);
+            .Handle(new ApplySongTagsCommand(songId, tags, model, tagRevision, taggedWithLyrics), CancellationToken.None);
+
+    [Fact]
+    public async Task WithLyrics_OnASongTaggedWithout_IsAcceptedAtTheSameModelAndRevision()
+    {
+        // The lyrics are the upgrade (Shuffull#166): same model, same prompt, but now it can hear the language.
+        var song = await SeedAsync(tagModel: "weak-model", taggedWithLyrics: false, plainLyrics: "Tanssii ja laulaa");
+
+        var result = await RunAsync(song.SongId, Tags("Electronic"), "weak-model", taggedWithLyrics: true);
+
+        Assert.True(result.IsOk);
+        var reloaded = await ReloadAsync(song.SongId);
+        Assert.True(reloaded.TaggedWithLyrics);
+        Assert.Equal("weak-model", reloaded.TagModel);
+    }
+
+    [Theory]
+    [InlineData(null, "Tanssii ja laulaa")]   // a producer that doesn't say
+    [InlineData(false, "Tanssii ja laulaa")]  // it didn't have them either
+    [InlineData(true, null)]                  // the lyrics were taken off since the hand-out
+    public async Task LyricsRetag_IsRefused(bool? sentWithLyrics, string? songLyrics)
+    {
+        var song = await SeedAsync(tagModel: "weak-model", taggedWithLyrics: false, plainLyrics: songLyrics);
+
+        Assert.True((await RunAsync(song.SongId, Tags("Electronic"), "weak-model", taggedWithLyrics: sentWithLyrics)).IsError);
+        Assert.False((await ReloadAsync(song.SongId)).TaggedWithLyrics);
+    }
+
+    [Fact]
+    public async Task LyricsRetag_FromAWeakerModel_IsRefused()
+    {
+        var song = await SeedAsync(tagModel: "strong-model", taggedWithLyrics: false, plainLyrics: "Tanssii ja laulaa");
+
+        Assert.True((await RunAsync(song.SongId, Tags("Electronic"), "weak-model", taggedWithLyrics: true)).IsError);
+        Assert.Equal("strong-model", (await ReloadAsync(song.SongId)).TagModel);
+    }
+
+    [Fact]
+    public async Task LyricsRetag_FromAnOlderRevision_IsRefused()
+    {
+        var song = await SeedAsync(tagModel: "weak-model", taggedWithLyrics: false, plainLyrics: "Tanssii ja laulaa");
+
+        var result = await RunAsync(song.SongId, Tags("Electronic"), "weak-model", tagRevision: TagRevision.Current - 1,
+                                    taggedWithLyrics: true);
+
+        Assert.True(result.IsError);
+    }
+
+    [Fact]
+    public async Task AnyAcceptedWrite_StoresTheLyricsFlagAsSent_NullIncluded()
+    {
+        // The new tags replace the old ones, so what was true of the old ones is not carried over. A producer that
+        // doesn't say leaves it unknown, which never re-queues the song.
+        var song = await SeedAsync(tagModel: "weak-model", taggedWithLyrics: true, plainLyrics: "Tanssii ja laulaa");
+
+        Assert.True((await RunAsync(song.SongId, Tags("Rock"), "strong-model")).IsOk);
+
+        Assert.Null((await ReloadAsync(song.SongId)).TaggedWithLyrics);
+    }
 
     [Fact]
     public async Task SameModel_NewerRevision_RescoresAndStampsTheRevision()

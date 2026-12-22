@@ -47,6 +47,12 @@ namespace Shuffull.Core.Models.Database
         // The site's own enrichment stamps one behind on purpose (SongEnrichmentService.SiteTagRevision): it has no
         // audio grit or density, so the producer re-scores what it tags (Shuffull#73).
         public int TagRevision { get; set; }
+        // Whether the model that wrote the current tags was given this song's lyrics. Null = unknown (tags from before
+        // this was recorded, or none). False while the song now has lyrics puts it back in the producer queue once
+        // (GetPendingTagSongs, TagUpgradeRule.IsMissingLyrics): a song tagged before its lyrics arrived has only its
+        // title and artist to go on, so a remix or a non-English song can come out as Instrumental or the wrong
+        // language (Shuffull#166). Reset on every tag write, so a write from a producer that doesn't send it is null.
+        public bool? TaggedWithLyrics { get; set; }
         public int? MeasuredBpm { get; set; }
         public double? LoudnessRangeLu { get; set; }
         public double? CrestFactorDb { get; set; }
@@ -77,6 +83,17 @@ namespace Shuffull.Core.Models.Database
         // sync these, and bumping it would make them re-fetch the song every cycle.
         public int TagAttempts { get; set; }
         public DateTime? NextTagAttemptAt { get; set; }
+
+        /// <summary>
+        /// Whether the song carries lyric text a tagger could read. An instrumental flag wins over any text, as it does
+        /// in every lyrics prompt. Presence only: whether the text is enough to judge the language by is the
+        /// producer's call, and it says so in what it sends back (<see cref="TaggedWithLyrics"/>).
+        /// </summary>
+        public bool HasLyricsText() => HasLyricsText(PlainLyrics, SyncedLyrics, LyricsInstrumental);
+
+        /// <summary>The same test for lyrics that are not on a song yet (an import).</summary>
+        public static bool HasLyricsText(string? plain, string? synced, bool instrumental) =>
+            !instrumental && (!string.IsNullOrWhiteSpace(plain) || !string.IsNullOrWhiteSpace(synced));
 
         /// <summary>Call wherever TagModel is written: freshly tagged, the song owes the queue nothing.</summary>
         public void ResetTagAttempts()

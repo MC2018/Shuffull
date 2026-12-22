@@ -49,7 +49,8 @@ public class GetPendingTagSongsHandlerTest : IDisposable
 
     private async Task<Song> SeedAsync(string? tagModel = null, bool locked = false, bool exploratory = false,
                                        DateTime? version = null, LikeStatus? like = null, string? externalId = "yt-abc",
-                                       int tagRevision = TagRevision.Current)
+                                       int tagRevision = TagRevision.Current, bool? taggedWithLyrics = null,
+                                       string? plainLyrics = null, string? syncedLyrics = null, bool instrumental = false)
     {
         var song = new Song
         {
@@ -60,6 +61,10 @@ public class GetPendingTagSongsHandlerTest : IDisposable
             ExternalSongId = externalId,
             TagModel = tagModel,
             TagRevision = tagRevision,
+            TaggedWithLyrics = taggedWithLyrics,
+            PlainLyrics = plainLyrics,
+            SyncedLyrics = syncedLyrics,
+            LyricsInstrumental = instrumental,
             MetadataLocked = locked,
             Exploratory = exploratory,
             Version = version ?? new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
@@ -166,6 +171,63 @@ public class GetPendingTagSongsHandlerTest : IDisposable
         var songs = (await RunAsync()).Get().Songs;
 
         Assert.Equal([newKeep.SongId, oldRescore.SongId], songs.Select(s => s.SongId));
+    }
+
+    [Theory]
+    [InlineData("Tanssii ja laulaa", null)]
+    [InlineData(null, "[00:12.00] Tanssii ja laulaa")]
+    public async Task TaggedBeforeItsLyricsArrived_IsOfferedOnce(string? plain, string? synced)
+    {
+        // Tagged off the title alone, which is how a sung remix came out Instrumental (Shuffull#166).
+        var missing = await SeedAsync(tagModel: "weak-model", taggedWithLyrics: false, plainLyrics: plain, syncedLyrics: synced);
+        await SeedAsync(tagModel: "weak-model", taggedWithLyrics: true, plainLyrics: "Tanssii ja laulaa"); // done
+
+        var song = Assert.Single((await RunAsync()).Get().Songs);
+
+        Assert.Equal(missing.SongId, song.SongId);
+        Assert.Equal(TagTiers.Weak, song.Tier);
+        Assert.Equal(plain, song.PlainLyrics);
+        Assert.Equal(synced, song.SyncedLyrics);
+    }
+
+    [Theory]
+    [InlineData(null, "Tanssii ja laulaa", false, false)]  // tagged before anyone recorded it: no guessing
+    [InlineData(false, null, false, false)]                // still no lyrics
+    [InlineData(false, "   ", false, false)]               // blank is no lyrics
+    [InlineData(false, "Tanssii ja laulaa", true, false)]  // instrumental wins over the text, as in every prompt
+    [InlineData(false, "Tanssii ja laulaa", false, true)]  // a curator's tags stay
+    public async Task LyricsRetag_IsNotOffered(bool? taggedWithLyrics, string? plain, bool instrumental, bool locked)
+    {
+        await SeedAsync(tagModel: "weak-model", taggedWithLyrics: taggedWithLyrics, plainLyrics: plain,
+                        instrumental: instrumental, locked: locked);
+
+        Assert.Empty((await RunAsync()).Get().Songs);
+    }
+
+    [Fact]
+    public async Task LyricsRetag_TaggedAboveTheWeakTier_GoesToTheStrongTier()
+    {
+        // Same terms as a re-score: the write needs a model no weaker than the one that tagged it.
+        await SeedAsync(tagModel: "strong-model", taggedWithLyrics: false, plainLyrics: "Tanssii ja laulaa");
+        await SeedAsync(tagModel: "frontier-model", taggedWithLyrics: false, plainLyrics: "Tanssii ja laulaa"); // no tier can
+
+        var song = Assert.Single((await RunAsync()).Get().Songs);
+
+        Assert.Equal(TagTiers.Strong, song.Tier);
+    }
+
+    [Fact]
+    public async Task LyricsRetags_ComeAfterRealUpgrades_AndBeforeRevisionRescores()
+    {
+        var oldRescore = await SeedAsync(tagModel: "weak-model", tagRevision: TagRevision.Current - 1,
+                                         version: new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        var lyricsRetag = await SeedAsync(tagModel: "weak-model", taggedWithLyrics: false, plainLyrics: "Tanssii ja laulaa",
+                                          version: new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc));
+        var newKeep = await SeedAsync(version: new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc)); // untagged
+
+        var songs = (await RunAsync()).Get().Songs;
+
+        Assert.Equal([newKeep.SongId, lyricsRetag.SongId, oldRescore.SongId], songs.Select(s => s.SongId));
     }
 
     [Fact]

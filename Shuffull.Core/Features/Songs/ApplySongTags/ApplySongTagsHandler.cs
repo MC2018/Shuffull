@@ -34,19 +34,21 @@ public class ApplySongTagsHandler(ShuffullContext context, ModelStrengths modelS
         }
 
         // Only a genuine upgrade is written, by the same rules the work query hands songs out by: a stronger model,
-        // or a newer prompt revision from a model no weaker than the current one. Checked
-        // here as well because the producer polls and writes independently: a song can be curated or re-tagged
-        // in the window between, and the write is the last point that can still refuse. It also refuses a
-        // producer whose model is no stronger than the song's, rather than rewriting the same song and bumping
-        // its Version on every cycle (Shuffull#40). A refused song keeps its TagAttempts, so the queue keeps
-        // backing it off.
+        // a newer prompt revision from a model no weaker than the current one, or lyrics the last tagger never saw
+        // (Shuffull#166). Checked here as well because the producer polls and writes independently: a song can be
+        // curated or re-tagged in the window between, and the write is the last point that can still refuse. It
+        // also refuses a producer whose model is no stronger than the song's, rather than rewriting the same song
+        // and bumping its Version on every cycle (Shuffull#40). A refused song keeps its TagAttempts, so the queue
+        // keeps backing it off.
         if (!TagUpgradeRule.WouldUpgrade(song, request.TagModel, modelStrengths)
-            && !TagUpgradeRule.WouldRescore(song, request.TagModel, request.TagRevision, modelStrengths))
+            && !TagUpgradeRule.WouldRescore(song, request.TagModel, request.TagRevision, modelStrengths)
+            && !TagUpgradeRule.WouldAddLyrics(song, request.TagModel, request.TagRevision, request.TaggedWithLyrics, modelStrengths))
         {
             var locked = song.MetadataLocked ? " (curator-locked)" : "";
             return Result.Error<ApplySongTagsResponse>(
                 $"Song '{request.SongId}'{locked}: '{request.TagModel}' (revision {request.TagRevision}) is not an upgrade on " +
-                $"'{song.TagModel ?? "(hand-tagged)"}' (revision {song.TagRevision}).");
+                $"'{song.TagModel ?? "(hand-tagged)"}' (revision {song.TagRevision}, tagged with lyrics: " +
+                $"{song.TaggedWithLyrics?.ToString() ?? "unknown"}).");
         }
 
         using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
@@ -87,6 +89,9 @@ public class ApplySongTagsHandler(ShuffullContext context, ModelStrengths modelS
         // Taken as sent, even when lower: a model upgrade from a producer on an older prompt leaves the song due
         // for a re-score, which is true.
         song.TagRevision = request.TagRevision;
+        // Taken as sent too, null included: these tags replace the old ones, so what was true of the old ones no
+        // longer is. A producer that doesn't say leaves it unknown, which never re-queues the song.
+        song.TaggedWithLyrics = request.TaggedWithLyrics;
         song.ResetTagAttempts();
 
         // NOT set: Name, artists (curator territory) and MetadataLocked (a producer write is not a human

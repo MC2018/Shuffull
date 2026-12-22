@@ -132,13 +132,24 @@ public class GetPendingTagSongsHandler(
             .Where(TagUpgradeRule.IsBehindRevision(TagRevision.Current))
             .Where(s => rescorable.Contains(s.TagModel!.ToLower()))
             .Select(s => s.SongId);
-        var pending = context.Songs.Where(s => upgradeIds.Contains(s.SongId) || rescoreIds.Contains(s.SongId));
+        // Tagged before its lyrics arrived: re-tagged once on the same terms as a re-score (Shuffull#166).
+        // DEPLOY THE FUNNEL FIRST (YoutubeFunnel#131). Only a producer that sends taggedWithLyrics can finish these:
+        // an older one re-tags at the same model and revision without saying, the write is refused, and the song
+        // comes back every hour ahead of the revision re-scores.
+        var lyricsIds = candidates
+            .Where(_ => rescoreEnabled)
+            .Where(TagUpgradeRule.IsMissingLyrics())
+            .Where(s => rescorable.Contains(s.TagModel!.ToLower()))
+            .Select(s => s.SongId);
+        var pending = context.Songs.Where(s =>
+            upgradeIds.Contains(s.SongId) || rescoreIds.Contains(s.SongId) || lyricsIds.Contains(s.SongId));
 
         // The whole outstanding backlog, including songs still backing off.
         var remaining = await pending.CountAsync(cancellationToken);
 
-        // Real upgrades (a Keep, a Like, untagged songs) first, then revision re-scores, so a library-wide re-score
-        // never queues ahead of what a user just asked for. Oldest first within each: the queue drains in the order
+        // Real upgrades (a Keep, a Like, untagged songs) first, then songs whose lyrics arrived after they were
+        // tagged, then revision re-scores, so a library-wide re-score never queues ahead of what a user just asked
+        // for, nor ahead of a song whose tags are likely wrong. Oldest first within each: the queue drains in the order
         // work was requested, so a long legacy backfill cannot be starved by newer arrivals. A song that was handed
         // out and is still behind (no tags inferable, held in a batch, a write refused) sits out its backoff instead
         // of filling the page.
@@ -153,7 +164,7 @@ public class GetPendingTagSongsHandler(
         var now = timeProvider.GetUtcNow().UtcDateTime;
         var rows = await pending
             .Where(s => s.NextTagAttemptAt == null || s.NextTagAttemptAt <= now)
-            .OrderBy(s => upgradeIds.Contains(s.SongId) ? 0 : 1)
+            .OrderBy(s => upgradeIds.Contains(s.SongId) ? 0 : lyricsIds.Contains(s.SongId) ? 1 : 2)
             .ThenBy(Song.TagQueuePlace(MaxRetryDelay))
             .ThenBy(s => s.Version) // songs held in one report share a place
             .Take(limit)

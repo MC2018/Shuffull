@@ -79,7 +79,8 @@ public class SongEnrichmentServiceTest : IDisposable
         await _database.Context.SaveChangesAsync();
     }
 
-    private async Task<Song> SeedSongAsync(bool locked = false, int? measuredBpm = 128, int? originalReleaseYear = null, bool exploratory = false)
+    private async Task<Song> SeedSongAsync(bool locked = false, int? measuredBpm = 128, int? originalReleaseYear = null, bool exploratory = false,
+        string? plainLyrics = null, bool instrumental = false)
     {
         var song = new Song
         {
@@ -92,6 +93,8 @@ public class SongEnrichmentServiceTest : IDisposable
             Bpm = measuredBpm,
             OriginalReleaseYear = originalReleaseYear,
             Exploratory = exploratory,
+            PlainLyrics = plainLyrics,
+            LyricsInstrumental = instrumental,
             TagModel = "old-weak-model",
             TagAttempts = 4,
             NextTagAttemptAt = DateTime.UtcNow.AddMinutes(30),
@@ -152,6 +155,23 @@ public class SongEnrichmentServiceTest : IDisposable
         Assert.Equal(128, ai.SeenOtherRequest!.MeasuredBpm);
         Assert.Equal(["House", "Techno"], ai.SeenSubRequest!.SubGenres.Order().ToList());
         Assert.Equal(["Energetic", "Chill"], ai.SeenOtherRequest!.CandidateMoods);
+    }
+
+    [Theory]
+    [InlineData("first line\nsecond line", false, true)]
+    [InlineData(null, false, false)]
+    [InlineData("   ", false, false)]
+    [InlineData("first line", true, false)]   // instrumental: the prompt got the sentinel, not the text
+    public async Task Enrich_StampsWhetherThePromptHadLyrics(string? plainLyrics, bool instrumental, bool expected)
+    {
+        // false is what lets songs/pending-tags offer the song again once lyrics arrive; true takes it off for good.
+        await SeedGenresAsync();
+        var song = await SeedSongAsync(plainLyrics: plainLyrics, instrumental: instrumental);
+
+        Assert.True((await EnrichAsync(new FakeAiService(), song.SongId)).IsOk);
+
+        var updated = await _database.Context.Songs.AsNoTracking().SingleAsync(s => s.SongId == song.SongId);
+        Assert.Equal(expected, updated.TaggedWithLyrics);
     }
 
     [Fact]
