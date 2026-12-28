@@ -104,6 +104,25 @@ public class AlertEvaluatorTest
     }
 
     [Fact]
+    public void PickedUpThenWorseThenBackDown_TheNextRiseWaitsItsOwnHour()
+    {
+        var state = PickedUp(Waiting());
+        state.Held(2, "Broken", "body", Now);
+        state.StillFiring(1, "Broken", "body");
+
+        Assert.Equal(AlertDecisionKind.Hold, Decide(state, Finding(level: 2), Now.AddHours(5)));
+    }
+
+    [Fact]
+    public void PickedUpWithNoWindow_StopsTheRemindersToo()
+    {
+        var state = PickedUp(Firing());
+        Assert.Equal(AlertDecisionKind.None,
+            Decide(state, Finding(remind: TimeSpan.FromDays(1)), Now.AddDays(3), pickupWindow: TimeSpan.Zero));
+        Assert.Equal(AlertDecisionKind.Escalate, Decide(state, Finding(level: 2), pickupWindow: TimeSpan.Zero));
+    }
+
+    [Fact]
     public void PickedUpAtAnOldLevel_KeepsWaitingForTheNewOne()
     {
         var state = PickedUp(Waiting(level: 2, since: Now), level: 1);

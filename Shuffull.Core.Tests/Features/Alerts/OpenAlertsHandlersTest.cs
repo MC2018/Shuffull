@@ -36,7 +36,7 @@ public sealed class OpenAlertsHandlersTest : IDisposable
     private Task<AlertState> StateAsync(string key) => _database.CreateContext().AlertStates.SingleAsync(s => s.Key == key, CancellationToken.None);
 
     [Fact]
-    public async Task WaitingAndEmailedAlertsAreOpenOldestFirst()
+    public async Task GetOpen_WaitingAndEmailedAlerts_ListsOldestFirst()
     {
         SeedWaiting("x:new");
         Seed("x:emailed", s => s.Notified(2, "Old", "old body", Now.AddDays(-3)));
@@ -48,7 +48,7 @@ public sealed class OpenAlertsHandlersTest : IDisposable
     }
 
     [Fact]
-    public async Task WhatNoThreadShouldTakeIsLeftOut()
+    public async Task GetOpen_ClearingResolvedOrUnseenAlerts_LeavesThemOut()
     {
         Seed("x:clearing", s => { s.Held(1, "Clearing", "body", Now); s.StartedClearing(Now); });
         Seed("x:resolved", s => { s.Held(1, "Over", "body", Now); s.Resolved(Now, emailed: false); });
@@ -59,7 +59,7 @@ public sealed class OpenAlertsHandlersTest : IDisposable
     }
 
     [Fact]
-    public async Task APickedUpAlertIsNoLongerOpenOrWaiting()
+    public async Task PickUp_AtTheCurrentLevel_ClosesTheAlertAndEndsTheWait()
     {
         SeedWaiting("x:a");
         SeedWaiting("x:b");
@@ -75,7 +75,7 @@ public sealed class OpenAlertsHandlersTest : IDisposable
     }
 
     [Fact]
-    public async Task AnAlertThatGotWorseBeforeThePickUpStaysOpenAndWaiting()
+    public async Task PickUp_AfterTheAlertGotWorse_LeavesItOpenAndWaiting()
     {
         SeedWaiting("x:a", level: 2);
 
@@ -86,7 +86,7 @@ public sealed class OpenAlertsHandlersTest : IDisposable
     }
 
     [Fact]
-    public async Task PickingUpWhatIsOverOrUnknownRecordsNothing()
+    public async Task PickUp_ResolvedOrUnknownAlert_RecordsNothing()
     {
         Seed("x:resolved", s => { s.Held(1, "Over", "body", Now); s.Resolved(Now, emailed: false); });
 
@@ -99,6 +99,6 @@ public sealed class OpenAlertsHandlersTest : IDisposable
     [InlineData("", 1, false)]
     [InlineData("x:a", 0, false)]
     [InlineData("x:a", 1, true)]
-    public void ThePickUpNeedsAKeyAndALevel(string key, int level, bool valid) =>
+    public void PickUpValidator_NeedsAKeyAndALevel(string key, int level, bool valid) =>
         Assert.Equal(valid, new PickUpAlertValidator().Validate(new PickUpAlertCommand(key, level)).IsValid);
 }

@@ -84,6 +84,11 @@ public class AlertState
         Subject = Truncate(subject);
         Body = body;
         ClearSinceUtc = null;
+        if (IsPickedUp)
+        {
+            // Back to a level a thread has: a later rise waits its own full time.
+            WaitingSinceUtc = null;
+        }
     }
 
     /// <summary>The pick-up is reset here as well as on resolve: one can be recorded while the monitor is resolving, and

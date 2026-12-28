@@ -44,13 +44,12 @@ public static class AlertEvaluator
             return open == null ? AlertDecisionKind.None : DecideCleared(open, nowUtc, resolveAfter);
         }
 
-        var emailsAtOnce = pickupWindow <= TimeSpan.Zero;
         if (open == null)
         {
-            return emailsAtOnce ? AlertDecisionKind.Fire : AlertDecisionKind.Hold;
+            return pickupWindow <= TimeSpan.Zero ? AlertDecisionKind.Fire : AlertDecisionKind.Hold;
         }
 
-        var news = emailsAtOnce ? DecideEmail(open, finding, nowUtc) : DecideWaiting(open, finding, nowUtc, pickupWindow);
+        var news = DecideNews(open, finding, nowUtc, pickupWindow);
         if (news != AlertDecisionKind.None)
         {
             return news;
@@ -62,13 +61,20 @@ public static class AlertEvaluator
             : AlertDecisionKind.None;
     }
 
-    private static AlertDecisionKind DecideWaiting(AlertState open, AlertFinding finding, DateTime nowUtc, TimeSpan pickupWindow)
+    private static AlertDecisionKind DecideNews(AlertState open, AlertFinding finding, DateTime nowUtc, TimeSpan pickupWindow)
     {
         if (open.PickedUpLevel >= finding.Level)
         {
             return AlertDecisionKind.None;
         }
 
+        return pickupWindow <= TimeSpan.Zero
+            ? DecideEmail(open, finding, nowUtc)
+            : DecideWaiting(open, finding, nowUtc, pickupWindow);
+    }
+
+    private static AlertDecisionKind DecideWaiting(AlertState open, AlertFinding finding, DateTime nowUtc, TimeSpan pickupWindow)
+    {
         if (open.WaitingSinceUtc is { } waiting)
         {
             return nowUtc - waiting >= pickupWindow ? AlertDecisionKind.Fire : AlertDecisionKind.None;

@@ -188,6 +188,8 @@ public sealed class AlertMonitor(
                     }
                     break;
                 case AlertDecisionKind.ResolveQuietly:
+                    logger.LogInformation("Alert {Key} cleared without an email ({Why})", key,
+                        state.IsPickedUp ? "a thread had it" : "it cleared before it was due one");
                     state.Resolved(now, emailed: false);
                     break;
             }
@@ -197,9 +199,21 @@ public sealed class AlertMonitor(
         }
     }
 
-    private static string Within(TimeSpan span) => span < TimeSpan.FromHours(1) ? $"{span.TotalMinutes:0} minutes"
-        : span == TimeSpan.FromHours(1) ? "an hour"
-        : span == TimeSpan.FromDays(1) ? "a day" : Describe(span);
+    private static string Within(TimeSpan span)
+    {
+        if (span == TimeSpan.FromHours(1))
+        {
+            return "an hour";
+        }
+
+        if (span == TimeSpan.FromDays(1))
+        {
+            return "a day";
+        }
+
+        // Describe rounds to whole hours, so anything in between is given in minutes.
+        return span.TotalHours % 1 != 0 ? $"{span.TotalMinutes:0} minutes" : Describe(span);
+    }
 
     private static string Describe(TimeSpan span)
     {

@@ -30,7 +30,7 @@ public class AlertsConfiguration
     public TimeSpan ResolveAfter { get; set; } = TimeSpan.FromMinutes(15);
 
     /// <summary>How long an alert waits for an agent thread to pick it up before it is emailed, counted from when it
-    /// started. Zero emails every alert at once.</summary>
+    /// started, or from when it got worse after a pick-up. Zero emails every alert at once.</summary>
     public TimeSpan PickupWindow { get; set; } = TimeSpan.FromHours(1);
 
     /// <summary>The funnel web API's health route, over the shared <c>shuffull-ingest-net</c>. Blank turns the probe off.</summary>
