@@ -29,6 +29,10 @@ public class AlertsConfiguration
     /// <summary>How long a check must stay clear before the alert is resolved, so a flapping check stays quiet.</summary>
     public TimeSpan ResolveAfter { get; set; } = TimeSpan.FromMinutes(15);
 
+    /// <summary>How long an alert waits for an agent thread to pick it up before it is emailed, counted from when it
+    /// started. Zero emails every alert at once.</summary>
+    public TimeSpan PickupWindow { get; set; } = TimeSpan.FromHours(1);
+
     /// <summary>The funnel web API's health route, over the shared <c>shuffull-ingest-net</c>. Blank turns the probe off.</summary>
     public string FunnelHealthUrl { get; set; } = "http://youtubefunnel.web-api:8080/api/health";
 

@@ -12,11 +12,15 @@ using Shuffull.Core.Services.Alerts;
 namespace Shuffull.Api.Services.Alerts;
 
 /// <summary>
-/// Every few minutes: run the probes, run the checks, and email what started, got worse, is due a reminder or has
-/// cleared (Shuffull#75). The funnel runs the same monitor over its own DB (YoutubeFunnel#31).
+/// Every few minutes: run the probes, run the checks, and record what started, got worse or cleared (Shuffull#75). The
+/// funnel runs the same monitor over its own DB (YoutubeFunnel#31).
 ///
-/// <para>The <see cref="AlertState"/> row is updated only after its email went out, so a failed send is simply
-/// retried next run, and a restart never re-sends what was already sent. A check that can't run leaves its open
+/// <para>An agent thread gets the first go at an alert (Shuffull#168): a timer on the user's desktop lists the open ones
+/// and picks them up through <c>AlertsController</c>. The user is emailed only what no thread took within
+/// <see cref="AlertsConfiguration.PickupWindow"/> (<see cref="AlertEvaluator"/>).</para>
+///
+/// <para>When an email is due, the <see cref="AlertState"/> row is updated only after it went out, so a failed send is
+/// simply retried next run, and a restart never re-sends what was already sent. A check that can't run leaves its open
 /// alerts alone and records a <c>monitor:</c> health signal, which alerts if it keeps failing.</para>
 ///
 /// <para>The mailer is resolved per run from the run's scope, so the Resend client behind it comes fresh from
@@ -131,7 +135,7 @@ public sealed class AlertMonitor(
         {
             states.TryGetValue(key, out var state);
             byKey.TryGetValue(key, out var finding);
-            var decision = AlertEvaluator.Decide(state, finding, now, config.ResolveAfter);
+            var decision = AlertEvaluator.Decide(state, finding, now, config.ResolveAfter, config.PickupWindow);
             if (decision == AlertDecisionKind.None)
             {
                 continue;
@@ -146,21 +150,29 @@ public sealed class AlertMonitor(
 
             switch (decision)
             {
+                case AlertDecisionKind.Hold when finding != null:
+                    state.Held(finding.Level, finding.Subject, finding.Body, now);
+                    logger.LogWarning("Alert {Key} waits for a thread: {Subject}", key, finding.Subject);
+                    break;
                 case AlertDecisionKind.Fire or AlertDecisionKind.Escalate or AlertDecisionKind.Remind when finding != null:
                     var subject = decision == AlertDecisionKind.Remind ? $"Still happening: {finding.Subject}" : finding.Subject;
                     var firstSeen = state.FiringSinceUtc ?? now;
                     var reminders = finding.RemindEvery is { } every
                         ? $", a reminder every {Describe(every)} while it lasts,"
                         : string.Empty;
-                    var body = $"{finding.Body}\n\n---\nFirst seen: {firstSeen:yyyy-MM-dd HH:mm} UTC\nAlert: {key}\n" +
+                    var why = config.PickupWindow <= TimeSpan.Zero
+                        ? string.Empty
+                        : $"No agent thread picked this up within {Within(config.PickupWindow)}, so it was emailed. Once one does, " +
+                          "these emails stop.\n";
+                    var body = $"{finding.Body}\n\n---\nFirst seen: {firstSeen:yyyy-MM-dd HH:mm} UTC\nAlert: {key}\n{why}" +
                                $"You get one email when this starts, one if it gets worse{reminders} and one when it clears.";
                     if (await SendAsync(mailer, subject, body, cancellationToken))
                     {
-                        state.Notified(finding.Level, finding.Subject, now);
+                        state.Notified(finding.Level, finding.Subject, finding.Body, now);
                     }
                     break;
                 case AlertDecisionKind.Update when finding != null:
-                    state.StillFiring(finding.Level, finding.Subject);
+                    state.StillFiring(finding.Level, finding.Subject, finding.Body);
                     break;
                 case AlertDecisionKind.StartClearing:
                     state.StartedClearing(now);
@@ -172,8 +184,11 @@ public sealed class AlertMonitor(
                             $"signal that nothing has recorded for a week also stops alerting.\n\n---\nAlert: {key}",
                             cancellationToken))
                     {
-                        state.Resolved(now);
+                        state.Resolved(now, emailed: true);
                     }
+                    break;
+                case AlertDecisionKind.ResolveQuietly:
+                    state.Resolved(now, emailed: false);
                     break;
             }
 
@@ -181,6 +196,10 @@ public sealed class AlertMonitor(
             await db.SaveChangesAsync(cancellationToken);
         }
     }
+
+    private static string Within(TimeSpan span) => span < TimeSpan.FromHours(1) ? $"{span.TotalMinutes:0} minutes"
+        : span == TimeSpan.FromHours(1) ? "an hour"
+        : span == TimeSpan.FromDays(1) ? "a day" : Describe(span);
 
     private static string Describe(TimeSpan span)
     {

@@ -10,6 +10,8 @@ using Shuffull.Api.Services.FileStorage;
 using Shuffull.Api.Tools.Authorization;
 using Shuffull.Core.Alerts;
 using Shuffull.Core.Errors;
+using Shuffull.Core.Features.Alerts.GetOpenAlerts;
+using Shuffull.Core.Features.Alerts.PickUpAlert;
 using Shuffull.Core.Features.Replacements.GetSongReplacementQueue;
 using Shuffull.Core.Features.SongRequests.AckSongRequests;
 using Shuffull.Core.Features.SongRequests.GetSongRequestQueue;
@@ -30,7 +32,8 @@ namespace Shuffull.Core.Tests.Api;
 /// <summary>
 /// Every producer endpoint behind <see cref="ProducerKeyAttribute"/>, called the way the funnel calls it: the key in
 /// the <c>X-Import-Key</c> header, same method and path as its clients send. The funnel runs these in prod, so a
-/// mismatch here stops ingestion, tagging, lyrics, replacements and like-parity at once (Shuffull#45).
+/// mismatch here stops ingestion, tagging, lyrics, replacements and like-parity at once (Shuffull#45). The two alert
+/// endpoints take the same key, but their caller is the desktop's alert timer (Shuffull#168).
 /// </summary>
 public class ProducerKeyTest : IDisposable
 {
@@ -75,6 +78,10 @@ public class ProducerKeyTest : IDisposable
             .ReturnsAsync(Result.Ok<IReadOnlyList<SongReplacementDto>>([]));
         mediator.Setup(m => m.Send(It.IsAny<UpdateSongLyricsCommand>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Result.Error<UpdateSongLyricsResponse>(ResultErrors.NotFound("No song found for external id 'no-such-video'.")));
+        mediator.Setup(m => m.Send(It.IsAny<GetOpenAlertsQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Ok(new GetOpenAlertsResponse([])));
+        mediator.Setup(m => m.Send(new PickUpAlertCommand("x:y", 2), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Ok(new PickUpAlertResponse("x:y", true)));
         services.AddSingleton(mediator.Object);
 
         services.AddScoped<ShuffullContext>(_ => _database.CreateContext());
@@ -125,6 +132,12 @@ public class ProducerKeyTest : IDisposable
         },
         { "song request queue", HttpMethod.Get, "api/v1/song-requests?status=Pending", () => null, HttpStatusCode.OK },
         { "song request ack", HttpMethod.Post, "api/v1/song-requests/ack", () => Json("[]"), HttpStatusCode.OK },
+        { "open alerts", HttpMethod.Get, "api/v1/alerts/open", () => null, HttpStatusCode.OK },
+        {
+            "alert pick-up", HttpMethod.Post, "api/v1/alerts/pick-up",
+            () => Json("""{"key":"x:y","level":2}"""),
+            HttpStatusCode.OK
+        },
     };
 
     private static HttpRequestMessage Request(HttpMethod method, string path, HttpContent? content, string? key)

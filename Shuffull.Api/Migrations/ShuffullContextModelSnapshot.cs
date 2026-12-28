@@ -29,6 +29,9 @@ namespace Shuffull.Api.Migrations
                         .HasMaxLength(160)
                         .HasColumnType("character varying(160)");
 
+                    b.Property<string>("Body")
+                        .HasColumnType("text");
+
                     b.Property<DateTime?>("ClearSinceUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -41,6 +44,12 @@ namespace Shuffull.Api.Migrations
                     b.Property<int>("Level")
                         .HasColumnType("integer");
 
+                    b.Property<DateTime?>("PickedUpAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("PickedUpLevel")
+                        .HasColumnType("integer");
+
                     b.Property<DateTime?>("ResolvedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -48,6 +57,9 @@ namespace Shuffull.Api.Migrations
                         .IsRequired()
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)");
+
+                    b.Property<DateTime?>("WaitingSinceUtc")
+                        .HasColumnType("timestamp with time zone");
 
                     b.HasKey("Key");
 
