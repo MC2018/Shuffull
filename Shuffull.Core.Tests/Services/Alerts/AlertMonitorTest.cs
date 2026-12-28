@@ -5,6 +5,7 @@ using Nut.Results;
 using Shuffull.Api.Configuration;
 using Shuffull.Api.Services.Alerts;
 using Shuffull.Core.Alerts.Checks;
+using Shuffull.Core.Features.Alerts.PickUpAlert;
 using Shuffull.Core.Models.Database;
 using Shuffull.Core.Models.Enums;
 using Shuffull.Core.Persistence;
@@ -15,7 +16,8 @@ namespace Shuffull.Core.Tests.Services.Alerts;
 
 /// <summary>
 /// One monitor run end to end over a real database: an alert emails once, isn't re-sent by later runs, survives a
-/// failed send (retried next run), and is left alone when its check can't run.
+/// failed send (retried next run), and is left alone when its check can't run. Most of these send at once
+/// (<c>PickupWindow</c> zero); the last few cover the hour an alert waits for an agent thread (Shuffull#168).
 /// </summary>
 public class AlertMonitorTest : IDisposable
 {
@@ -26,6 +28,7 @@ public class AlertMonitorTest : IDisposable
     private readonly FakeMailer _mailer = new();
     private readonly RecordingHealthSignals _signals = new();
     private readonly ManualTimeProvider _clock = new(Start);
+    private readonly IServiceScopeFactory _scopes;
     private readonly AlertMonitor _monitor;
 
     public AlertMonitorTest()
@@ -34,9 +37,12 @@ public class AlertMonitorTest : IDisposable
         services.AddScoped(_ => _database.CreateContext());
         services.AddScoped<IAlertCheck>(_ => _check);
         services.AddScoped<IAlertMailer>(_ => _mailer);
-        _monitor = new AlertMonitor(services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
-            _signals, new AlertsConfiguration { SubjectPrefix = "[Shuffull]" }, _clock, NullLogger<AlertMonitor>.Instance);
+        _scopes = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
+        _monitor = Monitor(_scopes, new AlertsConfiguration { SubjectPrefix = "[Shuffull]", PickupWindow = TimeSpan.Zero });
     }
+
+    private AlertMonitor Monitor(IServiceScopeFactory scopes, AlertsConfiguration config)
+        => new(scopes, _signals, config, _clock, NullLogger<AlertMonitor>.Instance);
 
     public void Dispose()
     {
@@ -59,6 +65,7 @@ public class AlertMonitorTest : IDisposable
     private sealed class FakeMailer : IAlertMailer
     {
         public List<string> Sent { get; } = [];
+        public List<string> Bodies { get; } = [];
         public bool Fail { get; set; }
 
         public Task<Result> SendAsync(string subject, string textBody, CancellationToken cancellationToken)
@@ -69,15 +76,20 @@ public class AlertMonitorTest : IDisposable
             }
 
             Sent.Add(subject);
+            Bodies.Add(textBody);
             return Task.FromResult(Result.Ok());
         }
     }
 
-    private Task RunAsync(TimeSpan? after = null)
+    private Task RunAsync(TimeSpan? after = null, AlertMonitor? monitor = null)
     {
         _clock.UtcNow += after ?? TimeSpan.Zero;
-        return _monitor.RunOnceAsync(CancellationToken.None);
+        return (monitor ?? _monitor).RunOnceAsync(CancellationToken.None);
     }
+
+    private async Task<bool> PickUpAsync(string key, int level)
+        => (await new PickUpAlertHandler(_database.CreateContext(), _clock)
+            .Handle(new PickUpAlertCommand(key, level), CancellationToken.None)).Get().PickedUp;
 
     [Fact]
     public async Task NewAlert_EmailsOnce_AndLaterRunsStayQuiet()
@@ -169,8 +181,8 @@ public class AlertMonitorTest : IDisposable
         services.AddScoped(_ => _database.CreateContext());
         services.AddScoped<IAlertCheck>(sp => new SongRequestBacklogCheck(sp.GetRequiredService<ShuffullContext>(), Start.AddDays(-1)));
         services.AddScoped<IAlertMailer>(_ => _mailer);
-        var monitor = new AlertMonitor(services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
-            _signals, new AlertsConfiguration { SubjectPrefix = "[Shuffull]" }, _clock, NullLogger<AlertMonitor>.Instance);
+        var monitor = Monitor(services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
+            new AlertsConfiguration { SubjectPrefix = "[Shuffull]", PickupWindow = TimeSpan.Zero });
 
         for (var run = 0; run < 4; run++)
         {
@@ -191,5 +203,59 @@ public class AlertMonitorTest : IDisposable
         }
 
         Assert.Equal(["[Shuffull] The funnel stopped picking up song requests"], _mailer.Sent);
+    }
+
+    [Fact]
+    public async Task AlertNoThreadPicksUp_IsEmailedAfterAnHour()
+    {
+        var monitor = Monitor(_scopes, new AlertsConfiguration());
+        _check.Findings.Add(new AlertFinding("fake:broken", 1, "Something broke", "details"));
+
+        await RunAsync(monitor: monitor);
+        await RunAsync(TimeSpan.FromMinutes(55), monitor);
+        Assert.Empty(_mailer.Sent);
+
+        await RunAsync(TimeSpan.FromMinutes(5), monitor);
+        await RunAsync(monitor: monitor);
+
+        Assert.Equal(["[Shuffull] Something broke"], _mailer.Sent);
+        Assert.Contains("First seen: 2026-10-27 12:00 UTC", _mailer.Bodies[0]);
+        Assert.Contains("No agent thread picked this up within an hour", _mailer.Bodies[0]);
+    }
+
+    [Fact]
+    public async Task AlertAThreadPicksUp_IsNeverEmailed()
+    {
+        var monitor = Monitor(_scopes, new AlertsConfiguration());
+        _check.Findings.Add(new AlertFinding("fake:broken", 1, "Something broke", "details", TimeSpan.FromDays(1)));
+        await RunAsync(monitor: monitor);
+        Assert.True(await PickUpAsync("fake:broken", 1));
+
+        await RunAsync(TimeSpan.FromDays(3), monitor);
+        _check.Findings.Clear();
+        await RunAsync(monitor: monitor);
+        await RunAsync(TimeSpan.FromMinutes(20), monitor);
+
+        Assert.Empty(_mailer.Sent);
+        var state = await _database.CreateContext().AlertStates.SingleAsync();
+        Assert.False(state.IsFiring);
+        Assert.NotNull(state.ResolvedAtUtc);
+    }
+
+    [Fact]
+    public async Task PickUpAfterTheEmail_StopsTheRemindersAndTheResolvedEmail()
+    {
+        var monitor = Monitor(_scopes, new AlertsConfiguration());
+        _check.Findings.Add(new AlertFinding("fake:broken", 1, "Something broke", "details", TimeSpan.FromDays(1)));
+        await RunAsync(monitor: monitor);
+        await RunAsync(TimeSpan.FromHours(1), monitor);
+        Assert.True(await PickUpAsync("fake:broken", 1));
+
+        await RunAsync(TimeSpan.FromDays(3), monitor);
+        _check.Findings.Clear();
+        await RunAsync(monitor: monitor);
+        await RunAsync(TimeSpan.FromMinutes(20), monitor);
+
+        Assert.Single(_mailer.Sent);
     }
 }

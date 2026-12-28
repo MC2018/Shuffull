@@ -3,9 +3,12 @@ using System.ComponentModel.DataAnnotations;
 namespace Shuffull.Core.Models.Database;
 
 /// <summary>
-/// What the alert monitor last told the user about one alert key, so it emails once when a problem starts, again
-/// only when it gets worse or a reminder is due, and once more when it clears. Without this row a restart would
-/// re-send every open alert. A row with <see cref="Level"/> 0 is a resolved alert, kept for its history.
+/// One alert key: what is wrong now, whether an agent thread has picked it up, and what was last emailed. Without
+/// this row a restart would re-send every open alert. A row with <see cref="Level"/> 0 is a resolved alert, kept for
+/// its history.
+///
+/// <para>An alert waits for a thread first (<see cref="WaitingSinceUtc"/>) and is emailed only if none picks it up in time
+/// (Shuffull#168).</para>
 /// </summary>
 public class AlertState
 {
@@ -15,13 +18,25 @@ public class AlertState
     [Key, MaxLength(MaxKeyLength)]
     public string Key { get; private set; } = null!;
 
-    /// <summary>0 when clear; otherwise the level last emailed (higher is worse).</summary>
+    /// <summary>0 when clear; otherwise how bad it is now (higher is worse).</summary>
     public int Level { get; private set; }
 
     [MaxLength(MaxSubjectLength)]
     public string Subject { get; private set; } = string.Empty;
 
+    /// <summary>The finding's full text, for the thread that picks this up. Null until the monitor has seen the alert
+    /// since this column was added.</summary>
+    public string? Body { get; private set; }
+
     public DateTime? FiringSinceUtc { get; private set; }
+
+    /// <summary>Since when it has waited for a thread without being emailed. Null once it was picked up or emailed.</summary>
+    public DateTime? WaitingSinceUtc { get; private set; }
+
+    /// <summary>The level a thread picked it up at; 0 when none has. A rise past this needs picking up again.</summary>
+    public int PickedUpLevel { get; private set; }
+
+    public DateTime? PickedUpAtUtc { get; private set; }
 
     public DateTime? LastNotifiedUtc { get; private set; }
 
@@ -39,39 +54,75 @@ public class AlertState
 
     public bool IsFiring => Level > 0;
 
-    /// <summary>The alert started, got worse, or was reminded: the email for it went out.</summary>
-    public void Notified(int level, string subject, DateTime nowUtc)
-    {
-        if (!IsFiring)
-        {
-            FiringSinceUtc = nowUtc;
-        }
+    /// <summary>A thread has it, at the level it is at now.</summary>
+    public bool IsPickedUp => IsFiring && PickedUpLevel >= Level;
 
-        Level = level;
-        Subject = Truncate(subject);
-        LastNotifiedUtc = nowUtc;
-        ClearSinceUtc = null;
-        ResolvedAtUtc = null;
+    /// <summary>The user got an email about this run of the alert.</summary>
+    public bool WasEmailed => FiringSinceUtc is { } since && LastNotifiedUtc >= since;
+
+    /// <summary>The alert started or got worse, and waits for a thread to pick it up. No email went out.</summary>
+    public void Held(int level, string subject, string body, DateTime nowUtc)
+    {
+        StartIfNew(nowUtc);
+        WaitingSinceUtc ??= nowUtc;
+        StillFiring(level, subject, body);
     }
 
-    /// <summary>Still firing, at a level that needs no email (unchanged, or lower than what was sent).</summary>
-    public void StillFiring(int level, string subject)
+    /// <summary>The alert started, got worse, was reminded, or waited too long for a thread: the email for it went out.</summary>
+    public void Notified(int level, string subject, string body, DateTime nowUtc)
+    {
+        StartIfNew(nowUtc);
+        WaitingSinceUtc = null;
+        LastNotifiedUtc = nowUtc;
+        StillFiring(level, subject, body);
+    }
+
+    /// <summary>Still firing, with nothing to send: the same or lower level, new wording, or back after clearing.</summary>
+    public void StillFiring(int level, string subject, string body)
     {
         Level = level;
         Subject = Truncate(subject);
+        Body = body;
         ClearSinceUtc = null;
+        if (IsPickedUp)
+        {
+            // Back to a level a thread has: a later rise waits its own full time.
+            WaitingSinceUtc = null;
+        }
+    }
+
+    /// <summary>The pick-up is reset here as well as on resolve: one can be recorded while the monitor is resolving, and
+    /// must not carry over to the next time the alert fires.</summary>
+    private void StartIfNew(DateTime nowUtc)
+    {
+        if (IsFiring)
+        {
+            return;
+        }
+
+        FiringSinceUtc = nowUtc;
+        WaitingSinceUtc = null;
+        PickedUpLevel = 0;
+        PickedUpAtUtc = null;
+        ResolvedAtUtc = null;
     }
 
     public void StartedClearing(DateTime nowUtc) => ClearSinceUtc ??= nowUtc;
 
-    /// <summary>The resolve email went out.</summary>
-    public void Resolved(DateTime nowUtc)
+    /// <summary>It stayed clear. <paramref name="emailed"/> says whether a resolve email went out.</summary>
+    public void Resolved(DateTime nowUtc, bool emailed)
     {
         Level = 0;
         FiringSinceUtc = null;
         ClearSinceUtc = null;
+        WaitingSinceUtc = null;
+        PickedUpLevel = 0;
+        PickedUpAtUtc = null;
         ResolvedAtUtc = nowUtc;
-        LastNotifiedUtc = nowUtc;
+        if (emailed)
+        {
+            LastNotifiedUtc = nowUtc;
+        }
     }
 
     private static string Truncate(string value) => value.Length <= MaxSubjectLength ? value : value[..MaxSubjectLength];

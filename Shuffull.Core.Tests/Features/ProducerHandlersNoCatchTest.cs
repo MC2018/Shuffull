@@ -1,3 +1,5 @@
+using Shuffull.Core.Features.Alerts.GetOpenAlerts;
+using Shuffull.Core.Features.Alerts.PickUpAlert;
 using Shuffull.Core.Features.Replacements.FlagSongReplacement;
 using Shuffull.Core.Features.Replacements.GetSongReplacementQueue;
 using Shuffull.Core.Features.Songs.UpdateSongLyrics;
@@ -24,7 +26,10 @@ public class ProducerHandlersNoCatchTest : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    public static TheoryData<string> Handlers => new() { "flag", "replacement queue", "lyrics", "rating queue", "rating ack" };
+    public static TheoryData<string> Handlers => new()
+    {
+        "flag", "replacement queue", "lyrics", "rating queue", "rating ack", "open alerts", "alert pick-up",
+    };
 
     [Theory]
     [MemberData(nameof(Handlers))]
@@ -46,6 +51,9 @@ public class ProducerHandlersNoCatchTest : IDisposable
                 .Handle(new GetYoutubeRatingQueueQuery(YoutubeRatingStatus.Pending), CancellationToken.None),
             "rating ack" => () => new AckYoutubeRatingsHandler(context, time)
                 .Handle(new AckYoutubeRatingsCommand([new YoutubeRatingAck("rating-1", "like", null)]), CancellationToken.None),
+            "open alerts" => () => new GetOpenAlertsHandler(context).Handle(new GetOpenAlertsQuery(), CancellationToken.None),
+            "alert pick-up" => () => new PickUpAlertHandler(context, time)
+                .Handle(new PickUpAlertCommand("x:y", 1), CancellationToken.None),
             _ => throw new ArgumentOutOfRangeException(nameof(name)),
         };
 
